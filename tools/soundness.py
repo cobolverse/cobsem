@@ -165,6 +165,20 @@ def refactor(lines, rng, src):
     return kind, text
 
 
+def bad_digits(old, new, work):
+    """Did the swapped comparison read a number that isn't one (spaces, say)? What
+    GnuCOBOL does then depends on the order: spaces can be not greater, and less."""
+    a, b = old.read_text().splitlines(), new.read_text().splitlines()
+    i = next(i for i, (x, y) in enumerate(zip(a, b)) if x != y)
+    m = re.search(r"IF (\S+) \S+ (\S+)$", a[i])
+    if not m: return False
+    test = [f"            IF {m[1]} IS NOT NUMERIC", f"                OR {m[2]} IS NOT NUMERIC", '                DISPLAY "@BAD" UPON SYSERR', "            END-IF"]
+    probe = work.with_suffix(".cbl")
+    probe.write_text("\n".join(a[:i] + test + a[i:]) + "\n")
+    got = run(probe, work)
+    return isinstance(got, tuple) and b"@BAD" in got[2]
+
+
 def run(src, work):
     """What a program prints and leaves in its files; None if cobc won't have it."""
     work.mkdir()
@@ -236,7 +250,10 @@ def one(job):
             if c.returncode not in (0, 1):
                 why = "cobsem failed: " + c.stderr[:300]
             elif safe:
-                if got != base:
+                if got != base and kind == "flip" and bad_digits(old, new, d / f"b{k}"):
+                    stats["rewrites skipped: the program reads a number that isn't one"] += 1
+                    stats[group] -= 1
+                elif got != base:
                     why = "the rewrite is not one: fix soundness.py"
                 elif c.returncode:
                     why = "a rewrite was called a change"

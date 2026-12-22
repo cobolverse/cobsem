@@ -76,3 +76,5 @@ One pair in `tests/equivalent` per rule, and CI runs both sides with GnuCOBOL:
   `--binary-size` sets the one option that moves bytes most often.
 - `EXEC SQL` and `EXEC CICS` are compared as text, and so are the REPORT and COMMUNICATION sections.
 - A paragraph split in two, or a loop written another way, is reported even when it does the same thing.
+- "Same" assumes numeric fields hold numbers. GnuCOBOL 3.1.2 can say that spaces are not greater than a number and
+  not less than it either, so there `B < A` and `A > B` can differ.
