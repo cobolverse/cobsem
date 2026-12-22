@@ -15,6 +15,7 @@ pub mod load;
 pub mod model;
 pub mod procedure;
 pub mod report;
+pub mod tree;
 
 pub use diff::{diff, Options};
 pub use load::{load_file, load_source, Loaded};

@@ -192,7 +192,7 @@ impl Report {
 }
 
 /// COBOL inside Markdown: `*`, `_`, `<` and friends are text; `@name` pings nobody.
-fn md(s: &str) -> String {
+pub(crate) fn md(s: &str) -> String {
     let mut o = String::new();
     for c in s.chars() {
         match c {
