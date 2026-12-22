@@ -2,7 +2,7 @@
 //! The PROCEDURE DIVISION: paragraphs paired up, their statements compared,
 //! and the order they run in checked.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cobfront::ast::*;
 use cobfront::Pos;
@@ -75,14 +75,47 @@ fn has_next_sentence(st: &Statement) -> bool {
 
 /// Paragraphs as performed and fallen through, for one program.
 struct Flow {
-    /// Units control falls out of into the next one: (from, to); `usize::MAX` is the end.
-    falls: BTreeSet<(usize, usize)>,
+    /// The last statement always goes somewhere else.
+    closed: Vec<bool>,
+    /// What each unit performs: the first unit, the last one, and the one whose name
+    /// says where the range ends (a section's name stands for its last paragraph).
+    calls: Vec<Vec<(usize, usize, usize)>>,
+    /// Where each unit's GO TOs land.
+    jumps: Vec<Vec<usize>>,
+    /// The last unit of the section, where a unit has an EXIT SECTION.
+    leaves: Vec<Option<usize>>,
+    /// Where control comes in from outside, and the unit it runs up to.
+    starts: Vec<(usize, usize)>,
     reached: HashSet<usize>,
     /// Some transfer we can't follow (ALTER, EXEC): everything counts as reached.
     opaque: bool,
 }
 
+/// The end of the program, as a unit.
 const END: usize = usize::MAX;
+/// Back to the PERFORM.
+const BACK: usize = usize::MAX - 1;
+
+impl Flow {
+    /// Where control goes from the end of a unit, in a PERFORM that ends at `end`.
+    fn after(&self, i: usize, end: usize) -> usize {
+        if i == end {
+            BACK
+        } else if i + 1 == self.closed.len() {
+            END
+        } else {
+            i + 1
+        }
+    }
+
+    /// The first unit at or after this one that does anything.
+    fn slide(&self, mut i: usize, end: usize, empty: &dyn Fn(usize) -> bool) -> usize {
+        while i < BACK && empty(i) {
+            i = self.after(i, end);
+        }
+        i
+    }
+}
 
 fn closed(sts: &[Statement]) -> bool {
     let Some(last) = sts.last() else { return false };
@@ -96,7 +129,8 @@ fn closed(sts: &[Statement]) -> bool {
 }
 
 fn flow(p: &Program, us: &[Unit]) -> Flow {
-    let mut f = Flow { falls: BTreeSet::new(), reached: HashSet::new(), opaque: false };
+    let mut opaque = false;
+    let mut leaves = vec![None; us.len()];
     let find = |from: usize, name: &str| -> Option<(usize, usize)> {
         let n = name.to_ascii_uppercase();
         let (para, sec) = match n.split_once(" OF ").or_else(|| n.split_once(" IN ")) {
@@ -115,10 +149,10 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
         let last = us.iter().rposition(|u| u.section == para)?;
         Some((first, last))
     };
-    let body = |i: usize| -> bool { us[i].paragraph.is_some_and(|p| closed(&p.sentences.last().map(|s| s.statements.clone()).unwrap_or_default())) };
-    let is_closed: Vec<bool> = (0..us.len()).map(body).collect();
+    let ends = |i: usize| -> bool { us[i].paragraph.is_some_and(|p| closed(&p.sentences.last().map(|s| s.statements.clone()).unwrap_or_default())) };
+    let closed: Vec<bool> = (0..us.len()).map(ends).collect();
     // who performs and jumps where
-    let mut calls: Vec<Vec<(usize, usize)>> = vec![vec![]; us.len()];
+    let mut calls: Vec<Vec<(usize, usize, usize)>> = vec![vec![]; us.len()];
     let mut jumps: Vec<Vec<usize>> = vec![vec![]; us.len()];
     let mut entries: Vec<usize> = vec![];
     for (i, u) in us.iter().enumerate() {
@@ -131,8 +165,8 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
         for st in tmp.statements() {
             let mut range = |t: &PerformTarget| {
                 if let Some((a, b)) = find(i, &t.from) {
-                    let b = t.thru.as_ref().and_then(|x| find(i, x)).map(|x| x.1).unwrap_or(b);
-                    calls[i].push((a, b));
+                    let (named, end) = t.thru.as_ref().and_then(|x| find(i, x)).unwrap_or((a, b));
+                    calls[i].push((a, end, named));
                 }
             };
             match &st.stmt {
@@ -148,10 +182,11 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
                 Stmt::Merge { output: SortOutput::Procedure { target }, .. } => range(target),
                 Stmt::GoTo { targets, .. } => jumps[i].extend(targets.iter().filter_map(|t| find(i, t)).map(|x| x.0)),
                 Stmt::Entry { .. } => entries.push(i),
-                Stmt::Alter { .. } => f.opaque = true,
+                Stmt::Alter { .. } => opaque = true,
+                Stmt::Exit { kind: ExitKind::Section } => leaves[i] = us.iter().rposition(|x| x.section == u.section),
                 Stmt::Exec { body, .. } => {
                     let b = body.to_ascii_uppercase();
-                    f.opaque |= b.contains("GO TO") || b.contains("GOTO") || b.contains("HANDLE") || b.contains("PERFORM") || b.contains("DO ");
+                    opaque |= b.contains("GO TO") || b.contains("GOTO") || b.contains("HANDLE") || b.contains("PERFORM") || b.contains("DO ");
                 }
                 _ => {}
             }
@@ -169,23 +204,19 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
             todo.push((i, last));
         }
     }
+    let mut f = Flow { closed, calls, jumps, leaves, starts: todo.clone(), reached: HashSet::new(), opaque };
     let mut seen = HashSet::new();
     while let Some((i, end)) = todo.pop() {
-        if !seen.insert((i, end)) {
+        if i >= BACK || !seen.insert((i, end)) {
             continue;
         }
         f.reached.insert(i);
-        todo.extend(calls[i].iter().copied());
+        todo.extend(f.calls[i].iter().map(|c| (c.0, c.1)));
         // a jump out of the range never comes back unless it goes back in
-        todo.extend(jumps[i].iter().map(|&j| (j, end)));
-        if is_closed[i] || i == end {
-            continue;
-        }
-        if i + 1 < us.len() {
-            f.falls.insert((i, i + 1));
-            todo.push((i + 1, end));
-        } else {
-            f.falls.insert((i, END));
+        todo.extend(f.jumps[i].iter().map(|&j| (j, end)));
+        todo.extend(f.leaves[i].map(|l| (f.after(l, end), end)));
+        if !f.closed[i] {
+            todo.push((f.after(i, end), end));
         }
     }
     f
@@ -526,74 +557,86 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
             out.changes.last_mut().unwrap().subject = format!("{}{}", u.label(), if live_o(i) { "" } else { " (never ran)" });
         }
     }
-    order(&uo, &un, &no, &nn, &pair, &fo, &fnew, &mut out);
+    order(&uo, &un, &no, &nn, &pair, &fo, &fnew, everything_runs, &mut out);
     out.changes
 }
 
-/// Which paragraph control falls into after each one, compared.
+/// Walks both programs together, one paragraph at a time, and says where control
+/// goes to different places: past the end of a paragraph, or from the top of a
+/// PERFORM or GO TO range whose paragraphs were moved about. Paragraphs that do
+/// nothing (`P-EXIT. EXIT.`) don't count as places, only as ends of ranges.
 #[allow(clippy::too_many_arguments)]
-fn order(uo: &[Unit], un: &[Unit], no: &[Vec<Node>], nn: &[Vec<Node>], pair: &[Option<usize>], fo: &Flow, fnew: &Flow, out: &mut Out) {
-    // skip paragraphs that do nothing, and name both sides alike
-    let next = |f: &Flow, empty: &dyn Fn(usize) -> bool, id: &dyn Fn(usize) -> String| -> BTreeMap<String, (usize, usize)> {
-        let step: HashMap<usize, usize> = f.falls.iter().copied().collect();
-        let mut m = BTreeMap::new();
-        for (&a, &b) in &step {
-            if empty(a) {
-                continue;
-            }
-            let mut to = b;
-            while to != END && empty(to) {
-                match step.get(&to) {
-                    Some(&t) => to = t,
-                    // an empty paragraph that ends a PERFORM: control goes back
-                    None => break,
-                }
-            }
-            if to != END && empty(to) {
-                continue;
-            }
-            m.insert(id(a), (a, to));
-        }
-        m
+fn order(uo: &[Unit], un: &[Unit], no: &[Vec<Node>], nn: &[Vec<Node>], pair: &[Option<usize>], fo: &Flow, fnew: &Flow, everywhere: bool, out: &mut Out) {
+    let (eo, en) = (|i: usize| no[i].is_empty(), |j: usize| nn[j].is_empty());
+    let same = |a: usize, b: usize| if a >= BACK || b >= BACK { a == b } else { pair[b] == Some(a) };
+    let name = |us: &[Unit], i: usize| match i {
+        END => "the end of the program".to_string(),
+        BACK => "the end of the PERFORM".to_string(),
+        i => us[i].label(),
     };
-    let ido = |i: usize| if i == END { "END".into() } else { format!("{i}") };
-    let idn = |j: usize| if j == END { "END".into() } else { pair[j].map(|i| format!("{i}")).unwrap_or(format!("new{j}")) };
-    let mo = next(fo, &|i| no[i].is_empty(), &ido);
-    let mn = next(fnew, &|j| nn[j].is_empty(), &idn);
-    let name = |us: &[Unit], i: usize| if i == END { "the end of the program".to_string() } else { us[i].label() };
-    let mut said = false;
-    for (id, &(a, to)) in &mn {
-        let before = mo.get(id);
-        if before.map(|b| ido(b.1)) == Some(idn(to)) {
-            continue;
+    // (old unit, its range's end, new unit, its range's end)
+    let mut todo: Vec<(usize, usize, usize, usize)> = vec![];
+    // a place control goes in both, as named; `from` is who to blame if they differ
+    let mut said: BTreeSet<(usize, usize, usize)> = BTreeSet::new();
+    let mut go = |todo: &mut Vec<_>, out: &mut Out, from: Option<usize>, a: (usize, usize), b: (usize, usize)| {
+        let (x, y) = (fo.slide(a.0, a.1, &eo), fnew.slide(b.0, b.1, &en));
+        if same(x, y) {
+            if x < BACK {
+                todo.push((x, a.1, y, b.1));
+            }
+            return;
         }
-        // a new paragraph falling through is told by whoever falls into it
-        if id.starts_with("new") {
-            continue;
+        let who = from.unwrap_or(b.0);
+        if !said.insert((who, x, y)) {
+            return;
         }
-        let was = before.map(|b| format!(", was {}", name(uo, b.1))).unwrap_or_else(|| ", was nowhere".into());
         out.dead = false;
-        out.subject = un[a].label();
-        said = true;
-        out.push("falls-through", format!("after it, control falls into {}{was}", name(un, to)), vec![], None, Some(un[a].pos));
+        out.subject = if who < BACK { un[who].label() } else { "the program".into() };
+        let msg = match from {
+            Some(_) => format!("after it, control goes on to {}, was {}", name(un, y), name(uo, x)),
+            None => format!("starting there runs {} first, was {}", name(un, y), name(uo, x)),
+        };
+        out.push("falls-through", msg, vec![], None, un.get(who).map(|u| u.pos));
+    };
+    for (a, b) in fo.starts.iter().zip(&fnew.starts) {
+        go(&mut todo, out, None, *a, *b);
     }
-    for (id, &(a, to)) in &mo {
-        if !mn.contains_key(id) && pair.contains(&Some(a)) {
-            out.dead = false;
-            let j = pair.iter().position(|p| *p == Some(a)).unwrap();
-            // it is fallen through less because it ends in a jump now: that is a changed statement
-            if fnew.reached.contains(&j) && !nn[j].is_empty() {
-                out.subject = un[j].label();
-                said = true;
-                out.push("falls-through", format!("control no longer falls from it into {}", name(uo, to)), vec![], Some(uo[a].pos), Some(un[j].pos));
+    if everywhere || fo.opaque || fnew.opaque {
+        for (j, i) in pair.iter().enumerate() {
+            if let Some(i) = i {
+                go(&mut todo, out, None, (*i, END), (j, END));
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    while let Some(s) = todo.pop() {
+        if !seen.insert(s) {
+            continue;
+        }
+        let (i, ei, j, ej) = s;
+        if !fo.closed[i] && !fnew.closed[j] {
+            go(&mut todo, out, Some(j), (fo.after(i, ei), ei), (fnew.after(j, ej), ej));
+        }
+        if let (Some(a), Some(b)) = (fo.leaves[i], fnew.leaves[j]) {
+            go(&mut todo, out, Some(j), (fo.after(a, ei), ei), (fnew.after(b, ej), ej));
+        }
+        // the same names, in both; other names are changed statements
+        for &(a, ea, na) in &fo.calls[i] {
+            for &(b, eb, _) in fnew.calls[j].iter().filter(|c| pair[c.0] == Some(a) && pair[c.2] == Some(na)) {
+                go(&mut todo, out, None, (a, ea), (b, eb));
+            }
+        }
+        for &a in &fo.jumps[i] {
+            for &b in fnew.jumps[j].iter().filter(|b| pair[**b] == Some(a)) {
+                go(&mut todo, out, None, (a, ei), (b, ej));
             }
         }
     }
     let kept: Vec<usize> = pair.iter().flatten().copied().filter(|&i| !no[i].is_empty()).collect();
-    if !said && kept.windows(2).any(|w| w[0] > w[1]) {
+    if said.is_empty() && kept.windows(2).any(|w| w[0] > w[1]) {
         out.dead = true;
         out.subject = "paragraph order".into();
-        out.push("paragraphs-reordered", "paragraphs are in a different order, and nothing falls from one into another".into(), vec![], None, None);
+        out.push("paragraphs-reordered", "paragraphs are in a different order, and they still run in the same one".into(), vec![], None, None);
         out.changes.last_mut().unwrap().subject = "paragraph order".into();
     }
 }
