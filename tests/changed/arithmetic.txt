@@ -1,0 +1,6 @@
+arithmetic.old.cbl -> arithmetic.new.cbl: 2 behavior changes
+
+BEHAVIOR  this program may do something different
+  paragraph MAIN-PARA
+    COMPUTE B ROUNDED = A * 3 / 3, was COMPUTE B = A / 3 * 3  [arithmetic.new.cbl:10]
+    no longer runs ADD 1 TO A  [old arithmetic.old.cbl:11]

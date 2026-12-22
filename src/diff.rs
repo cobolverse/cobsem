@@ -104,6 +104,17 @@ fn program(lo: &Loaded, ln: &Loaded, o: &Program, n: &Program, outer: Option<&Ou
         let full = |p: &Program| p.external_name.clone().unwrap_or_else(|| p.name.clone());
         changes.push(change(Impact::Breaking, "program-renamed", n, "program", format!("the program is called {}, was {}", full(n), full(o)), at.0.clone(), at.1.clone()));
     }
+    // GnuCOBOL finds a called program by its name's exact spelling
+    let spelled = |l: &Loaded, p: &Program| -> Option<String> {
+        let t = &l.parsed.pre.tokens;
+        let i = t.iter().position(|x| x.pos == p.pos)?;
+        t[i..].iter().take(8).find(|x| x.up == p.name).map(|x| x.text.clone())
+    };
+    if let (Some(a), Some(b)) = (spelled(lo, o), spelled(ln, n)) {
+        if o.name == n.name && a != b && o.external_name == n.external_name {
+            changes.push(change(Impact::Breaking, "program-renamed", n, "program", format!("PROGRAM-ID is spelled {b}, was {a}: GnuCOBOL's CALL tells them apart"), at.0.clone(), at.1.clone()));
+        }
+    }
     if o.is_function != n.is_function {
         changes.push(change(Impact::Breaking, "program-kind", n, "program", "a program became a function, or the other way round".into(), at.0.clone(), at.1.clone()));
     }
@@ -181,11 +192,19 @@ fn environment(lo: &Loaded, ln: &Loaded, mo: &Model, mn: &Model, ido: &[String],
         if squash(&t.assign.join(" ")) != squash(&s.assign.join(" ")) {
             say(Impact::Behavior, "file-assign", format!("assigned to {}, was {}", s.assign.join(" "), t.assign.join(" ")));
         }
-        if t.organization != s.organization {
-            say(Impact::Breaking, "file-organization", format!("organization is {:?}, was {:?}: existing files have the other format", s.organization, t.organization));
+        // no clause means SEQUENTIAL, for both
+        let word = |d: String| match d.as_str() {
+            "Unspecified" => "SEQUENTIAL".to_string(),
+            "LineSequential" => "LINE SEQUENTIAL".to_string(),
+            d => d.to_uppercase(),
+        };
+        let (was, is) = (word(format!("{:?}", t.organization)), word(format!("{:?}", s.organization)));
+        if was != is {
+            say(Impact::Breaking, "file-organization", format!("organization is {is}, was {was}: existing files have the other format"));
         }
-        if t.access != s.access {
-            say(Impact::Behavior, "file-access", format!("access is {:?}, was {:?}", s.access, t.access));
+        let (was, is) = (word(format!("{:?}", t.access)), word(format!("{:?}", s.access)));
+        if was != is {
+            say(Impact::Behavior, "file-access", format!("access is {is}, was {was}"));
         }
         let keys = |m: &Model, ids: &[String], f: &SelectEntry| format!("{:?} {:?}", id(m, ids, &f.record_key), f.alternate_keys.iter().map(|(k, d)| (id(m, ids, &Some(k.clone())), *d)).collect::<Vec<_>>());
         if keys(mo, ido, t) != keys(mn, idn, s) {

@@ -1,0 +1,10 @@
+copybook-field-grew.old.cpy -> copybook-field-grew.new.cpy: 3 breaking changes
+
+BREAKING  other programs, files or callers are affected
+  record CUST-REC
+    CUST-REC is 55 bytes long, was 51  [copybook-field-grew.new.cpy:1]
+      because CUST-NAME grew 4 bytes
+    CUST-BAL moved 4 bytes later (byte 37 -> 41)  [copybook-field-grew.new.cpy:4]
+      because CUST-NAME grew 4 bytes
+    CUST-NAME is PIC X(34), was PIC X(30)  [copybook-field-grew.new.cpy:3]
+      30 bytes -> 34 bytes

@@ -1,0 +1,6 @@
+literal.old.cbl -> literal.new.cbl: 2 behavior changes
+
+BEHAVIOR  this program may do something different
+  paragraph MAIN-PARA
+    tests A > 50, was A > 5  [literal.new.cbl:10]
+    MOVE 2 TO B, was MOVE 1 TO B when A > 50  [literal.new.cbl:10]
