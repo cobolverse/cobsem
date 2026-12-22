@@ -9,15 +9,26 @@ use cobfront::Extensions;
 use cobsem::{diff, load_file, Impact, Options, Report};
 
 fn pairs(dir: &str) -> Vec<(PathBuf, PathBuf)> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains(".old.")).collect();
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().contains(".old."))
+        .collect();
     v.sort();
-    v.into_iter().map(|o| (o.clone(), PathBuf::from(o.to_string_lossy().replace(".old.", ".new.")))).collect()
+    v.into_iter()
+        .map(|o| (o.clone(), PathBuf::from(o.to_string_lossy().replace(".old.", ".new."))))
+        .collect()
 }
 
 fn report(old: &Path, new: &Path) -> Report {
     let load = |p: &Path| {
         let l = load_file(p, &[], &Extensions::none()).unwrap();
-        assert!(!l.parsed.has_errors(), "{}: {:?}", p.display(), l.parsed.render_diagnostics());
+        assert!(
+            !l.parsed.has_errors(),
+            "{}: {:?}",
+            p.display(),
+            l.parsed.render_diagnostics()
+        );
         l
     };
     diff(&load(old), &load(new), &Options::default())
@@ -61,6 +72,20 @@ fn a_program_equals_itself() {
                 let r = report(&p, &p);
                 assert!(r.changes.is_empty(), "{}", r.text(true, false));
             }
+        }
+    }
+}
+
+#[test]
+fn every_kind_reported_is_documented() {
+    let doc = std::fs::read_to_string("docs/CHANGES.md").unwrap();
+    for (o, n) in pairs("tests/changed").into_iter().chain(pairs("tests/equivalent")) {
+        for c in report(&o, &n).changes {
+            assert!(
+                doc.contains(&format!("`{}`", c.kind)),
+                "{} is not in docs/CHANGES.md",
+                c.kind
+            );
         }
     }
 }

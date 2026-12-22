@@ -37,13 +37,34 @@ impl Unit<'_> {
 pub fn units(p: &Program) -> Vec<Unit<'_>> {
     let mut v = vec![];
     let Some(pd) = &p.procedure else { return v };
-    for (decl, s) in pd.declaratives.iter().map(|s| (true, s)).chain(pd.sections.iter().map(|s| (false, s))) {
+    for (decl, s) in pd
+        .declaratives
+        .iter()
+        .map(|s| (true, s))
+        .chain(pd.sections.iter().map(|s| (false, s)))
+    {
         // every section has a unit under its own name, for PERFORM SECTION-NAME
         if !s.paragraphs.iter().any(|x| x.name.is_empty()) && !s.name.is_empty() {
-            v.push(Unit { section: s.name.clone(), name: String::new(), pos: s.pos, declarative: decl, paragraph: None });
+            v.push(Unit {
+                section: s.name.clone(),
+                name: String::new(),
+                pos: s.pos,
+                declarative: decl,
+                paragraph: None,
+            });
         }
         for x in &s.paragraphs {
-            v.push(Unit { section: s.name.clone(), name: x.name.clone(), pos: if x.name.is_empty() && !s.name.is_empty() { s.pos } else { x.pos }, declarative: decl, paragraph: Some(x) });
+            v.push(Unit {
+                section: s.name.clone(),
+                name: x.name.clone(),
+                pos: if x.name.is_empty() && !s.name.is_empty() {
+                    s.pos
+                } else {
+                    x.pos
+                },
+                declarative: decl,
+                paragraph: Some(x),
+            });
         }
     }
     v
@@ -62,7 +83,16 @@ fn nodes(c: &Canon, u: &Unit) -> Vec<Node> {
         out.extend(c.block(&s.statements));
         if has_next {
             // where a sentence ends matters only to NEXT SENTENCE
-            out.push(Node { pos: s.pos, verb: "PERIOD".into(), text: "the end of a sentence".into(), body: Body::Plain { key: ".".into(), full: ".".into(), parts: vec![] } });
+            out.push(Node {
+                pos: s.pos,
+                verb: "PERIOD".into(),
+                text: "the end of a sentence".into(),
+                body: Body::Plain {
+                    key: ".".into(),
+                    full: ".".into(),
+                    parts: vec![],
+                },
+            });
         }
     }
     out
@@ -121,9 +151,22 @@ fn closed(sts: &[Statement]) -> bool {
     let Some(last) = sts.last() else { return false };
     let branch = |b: &Branch| matches!(b, Branch::Statements { body } if closed(body));
     match &last.stmt {
-        Stmt::GoTo { depending: None, .. } | Stmt::GoBack { .. } | Stmt::Stop { kind: StopKind::Run { .. } } | Stmt::Exit { kind: ExitKind::Program { .. } | ExitKind::Function } => true,
-        Stmt::If { then, otherwise: Some(e), .. } => branch(then) && branch(e),
-        Stmt::Evaluate { whens, other: Some(o), .. } => closed(o) && whens.iter().all(|w| closed(&w.body)),
+        Stmt::GoTo { depending: None, .. }
+        | Stmt::GoBack { .. }
+        | Stmt::Stop {
+            kind: StopKind::Run { .. },
+        }
+        | Stmt::Exit {
+            kind: ExitKind::Program { .. } | ExitKind::Function,
+        } => true,
+        Stmt::If {
+            then,
+            otherwise: Some(e),
+            ..
+        } => branch(then) && branch(e),
+        Stmt::Evaluate {
+            whens, other: Some(o), ..
+        } => closed(o) && whens.iter().all(|w| closed(&w.body)),
         _ => false,
     }
 }
@@ -149,7 +192,11 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
         let last = us.iter().rposition(|u| u.section == para)?;
         Some((first, last))
     };
-    let ends = |i: usize| -> bool { us[i].paragraph.is_some_and(|p| closed(&p.sentences.last().map(|s| s.statements.clone()).unwrap_or_default())) };
+    let ends = |i: usize| -> bool {
+        us[i]
+            .paragraph
+            .is_some_and(|p| closed(&p.sentences.last().map(|s| s.statements.clone()).unwrap_or_default()))
+    };
     let closed: Vec<bool> = (0..us.len()).map(ends).collect();
     // who performs and jumps where
     let mut calls: Vec<Vec<(usize, usize, usize)>> = vec![vec![]; us.len()];
@@ -161,7 +208,30 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
         for s in &par.sentences {
             all.extend(s.statements.iter().cloned());
         }
-        let tmp = Program { procedure: Some(ProcedureDivision { using: vec![], returning: None, declaratives: vec![], sections: vec![Section { name: String::new(), segment: None, use_statement: None, paragraphs: vec![Paragraph { name: String::new(), sentences: vec![Sentence { statements: all, pos: u.pos }], pos: u.pos }], pos: u.pos }], pos: u.pos }), nested: vec![], ..shell(p) };
+        let tmp = Program {
+            procedure: Some(ProcedureDivision {
+                using: vec![],
+                returning: None,
+                declaratives: vec![],
+                sections: vec![Section {
+                    name: String::new(),
+                    segment: None,
+                    use_statement: None,
+                    paragraphs: vec![Paragraph {
+                        name: String::new(),
+                        sentences: vec![Sentence {
+                            statements: all,
+                            pos: u.pos,
+                        }],
+                        pos: u.pos,
+                    }],
+                    pos: u.pos,
+                }],
+                pos: u.pos,
+            }),
+            nested: vec![],
+            ..shell(p)
+        };
         for st in tmp.statements() {
             let mut range = |t: &PerformTarget| {
                 if let Some((a, b)) = find(i, &t.from) {
@@ -179,14 +249,23 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
                         range(target);
                     }
                 }
-                Stmt::Merge { output: SortOutput::Procedure { target }, .. } => range(target),
+                Stmt::Merge {
+                    output: SortOutput::Procedure { target },
+                    ..
+                } => range(target),
                 Stmt::GoTo { targets, .. } => jumps[i].extend(targets.iter().filter_map(|t| find(i, t)).map(|x| x.0)),
                 Stmt::Entry { .. } => entries.push(i),
                 Stmt::Alter { .. } => opaque = true,
-                Stmt::Exit { kind: ExitKind::Section } => leaves[i] = us.iter().rposition(|x| x.section == u.section),
+                Stmt::Exit {
+                    kind: ExitKind::Section,
+                } => leaves[i] = us.iter().rposition(|x| x.section == u.section),
                 Stmt::Exec { body, .. } => {
                     let b = body.to_ascii_uppercase();
-                    opaque |= b.contains("GO TO") || b.contains("GOTO") || b.contains("HANDLE") || b.contains("PERFORM") || b.contains("DO ");
+                    opaque |= b.contains("GO TO")
+                        || b.contains("GOTO")
+                        || b.contains("HANDLE")
+                        || b.contains("PERFORM")
+                        || b.contains("DO ");
                 }
                 _ => {}
             }
@@ -204,7 +283,15 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
             todo.push((i, last));
         }
     }
-    let mut f = Flow { closed, calls, jumps, leaves, starts: todo.clone(), reached: HashSet::new(), opaque };
+    let mut f = Flow {
+        closed,
+        calls,
+        jumps,
+        leaves,
+        starts: todo.clone(),
+        reached: HashSet::new(),
+        opaque,
+    };
     let mut seen = HashSet::new();
     while let Some((i, end)) = todo.pop() {
         if i >= BACK || !seen.insert((i, end)) {
@@ -223,7 +310,18 @@ fn flow(p: &Program, us: &[Unit]) -> Flow {
 }
 
 fn shell(p: &Program) -> Program {
-    Program { name: p.name.clone(), external_name: None, is_function: false, attributes: vec![], pos: p.pos, id_paragraphs: vec![], environment: Default::default(), data: Default::default(), procedure: None, nested: vec![] }
+    Program {
+        name: p.name.clone(),
+        external_name: None,
+        is_function: false,
+        attributes: vec![],
+        pos: p.pos,
+        id_paragraphs: vec![],
+        environment: Default::default(),
+        data: Default::default(),
+        procedure: None,
+        nested: vec![],
+    }
 }
 
 /// Longest common subsequence of two lists under `same`; pairs of indexes.
@@ -238,11 +336,18 @@ pub fn lcs<T>(a: &[T], b: &[T], same: impl Fn(&T, &T) -> bool) -> Vec<(usize, us
     }
     let (x, y) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
     let w = y.len() + 1;
-    let eq: Vec<bool> = x.iter().flat_map(|p| y.iter().map(|q| same(p, q)).collect::<Vec<_>>()).collect();
+    let eq: Vec<bool> = x
+        .iter()
+        .flat_map(|p| y.iter().map(|q| same(p, q)).collect::<Vec<_>>())
+        .collect();
     let mut t = vec![0u32; (x.len() + 1) * w];
     for i in (0..x.len()).rev() {
         for j in (0..y.len()).rev() {
-            t[i * w + j] = if eq[i * y.len() + j] { t[(i + 1) * w + j + 1] + 1 } else { t[(i + 1) * w + j].max(t[i * w + j + 1]) };
+            t[i * w + j] = if eq[i * y.len() + j] {
+                t[(i + 1) * w + j + 1] + 1
+            } else {
+                t[(i + 1) * w + j].max(t[i * w + j + 1])
+            };
         }
     }
     let mut out: Vec<(usize, usize)> = (0..head).map(|i| (i, i)).collect();
@@ -271,7 +376,14 @@ pub struct Side<'a> {
 
 impl<'a> Side<'a> {
     fn canon(&self, procs: &HashMap<String, String>, section: &str) -> Canon<'a> {
-        Canon { model: self.model, loaded: self.loaded, ids: self.ids, procs: procs.clone(), section: section.into(), outer: self.outer }
+        Canon {
+            model: self.model,
+            loaded: self.loaded,
+            ids: self.ids,
+            procs: procs.clone(),
+            section: section.into(),
+            outer: self.outer,
+        }
     }
 }
 
@@ -291,7 +403,11 @@ impl Out<'_> {
             impact: if self.dead { Impact::Safe } else { Impact::Behavior },
             kind,
             program: self.program.clone(),
-            subject: if self.dead { format!("{} (never runs)", self.subject) } else { self.subject.clone() },
+            subject: if self.dead {
+                format!("{} (never runs)", self.subject)
+            } else {
+                self.subject.clone()
+            },
             message,
             details,
             old: o.map(|p| self.old.place(p)),
@@ -320,8 +436,18 @@ impl Out<'_> {
             if let Some(&x) = all_removed.iter().find(|&&x| !taken_a.contains(&x) && a[x].same(&b[y])) {
                 taken_a.insert(x);
                 taken_b.insert(y);
-                let after = if y == 0 { "runs first now".to_string() } else { format!("runs after `{}` now", short(&b[y - 1].text)) };
-                self.push("statement-moved", format!("{} {after}{ctx}", short(&b[y].text)), vec![], Some(a[x].pos), Some(b[y].pos));
+                let after = if y == 0 {
+                    "runs first now".to_string()
+                } else {
+                    format!("runs after `{}` now", short(&b[y - 1].text))
+                };
+                self.push(
+                    "statement-moved",
+                    format!("{} {after}{ctx}", short(&b[y].text)),
+                    vec![],
+                    Some(a[x].pos),
+                    Some(b[y].pos),
+                );
             }
         }
         for (r, n) in gaps {
@@ -330,13 +456,23 @@ impl Out<'_> {
             let mut removed = vec![];
             for (k, &x) in r.iter().enumerate() {
                 let left = r.len() - k;
-                let best = n.iter().copied().filter(|&y| a[x].verb == b[y].verb).max_by(|&p, &q| likeness(&a[x], &b[p]).total_cmp(&likeness(&a[x], &b[q])).then(q.cmp(&p)));
+                let best = n.iter().copied().filter(|&y| a[x].verb == b[y].verb).max_by(|&p, &q| {
+                    likeness(&a[x], &b[p])
+                        .total_cmp(&likeness(&a[x], &b[q]))
+                        .then(q.cmp(&p))
+                });
                 match best {
                     Some(y) if likeness(&a[x], &b[y]) >= 0.5 || (left == 1 && n.len() == 1) => {
                         // everything new before it is an addition
                         let at = n.iter().position(|&z| z == y).unwrap();
                         for z in n.drain(..at).collect::<Vec<_>>() {
-                            self.push("statement-added", format!("now runs {}{ctx}", short(&b[z].text)), vec![], None, Some(b[z].pos));
+                            self.push(
+                                "statement-added",
+                                format!("now runs {}{ctx}", short(&b[z].text)),
+                                vec![],
+                                None,
+                                Some(b[z].pos),
+                            );
                         }
                         n.remove(0);
                         self.node(&a[x], &b[y], ctx);
@@ -345,10 +481,22 @@ impl Out<'_> {
                 }
             }
             for x in removed {
-                self.push("statement-removed", format!("no longer runs {}{ctx}", short(&a[x].text)), vec![], Some(a[x].pos), None);
+                self.push(
+                    "statement-removed",
+                    format!("no longer runs {}{ctx}", short(&a[x].text)),
+                    vec![],
+                    Some(a[x].pos),
+                    None,
+                );
             }
             for y in n {
-                self.push("statement-added", format!("now runs {}{ctx}", short(&b[y].text)), vec![], None, Some(b[y].pos));
+                self.push(
+                    "statement-added",
+                    format!("now runs {}{ctx}", short(&b[y].text)),
+                    vec![],
+                    None,
+                    Some(b[y].pos),
+                );
             }
         }
     }
@@ -356,29 +504,62 @@ impl Out<'_> {
     /// Two statements that are the same statement, changed.
     fn node(&mut self, a: &Node, b: &Node, ctx: &str) {
         match (&a.body, &b.body) {
-            (Body::Plain { key: ka, full: fa, parts: pa }, Body::Plain { key: kb, full: fb, parts: pb }) => {
+            (
+                Body::Plain {
+                    key: ka,
+                    full: fa,
+                    parts: pa,
+                },
+                Body::Plain {
+                    key: kb,
+                    full: fb,
+                    parts: pb,
+                },
+            ) => {
                 if ka != kb && fa != fb {
                     let (x, y) = (short(&a.text), short(&b.text));
-                    let msg = if x == y { format!("{y} means something else now: a name in it refers to different data{ctx}") } else { format!("{y}, was {x}{ctx}") };
+                    let msg = if x == y {
+                        format!("{y} means something else now: a name in it refers to different data{ctx}")
+                    } else {
+                        format!("{y}, was {x}{ctx}")
+                    };
                     self.push("statement-changed", msg, vec![], Some(a.pos), Some(b.pos));
                 }
                 for (name, y) in pb {
                     let inner = format!(" in {name} of {}{ctx}", head(&b.text));
                     match pa.iter().find(|p| p.0 == *name) {
                         Some((_, x)) => self.block(x, y, &inner),
-                        None => self.push("statement-changed", format!("{} has a new {name}{ctx}", head(&b.text)), y.iter().map(|n| short(&n.text)).collect(), Some(a.pos), Some(b.pos)),
+                        None => self.push(
+                            "statement-changed",
+                            format!("{} has a new {name}{ctx}", head(&b.text)),
+                            y.iter().map(|n| short(&n.text)).collect(),
+                            Some(a.pos),
+                            Some(b.pos),
+                        ),
                     }
                 }
                 for (name, x) in pa {
                     if !pb.iter().any(|p| p.0 == *name) {
-                        self.push("statement-changed", format!("{} no longer has {name}{ctx}", head(&b.text)), x.iter().map(|n| short(&n.text)).collect(), Some(a.pos), Some(b.pos));
+                        self.push(
+                            "statement-changed",
+                            format!("{} no longer has {name}{ctx}", head(&b.text)),
+                            x.iter().map(|n| short(&n.text)).collect(),
+                            Some(a.pos),
+                            Some(b.pos),
+                        );
                     }
                 }
             }
             (Body::Choice { arms: aa, other: oa }, Body::Choice { arms: ab, other: ob }) => {
                 // a flipped test with its branches still in place
                 if aa.len() == 1 && ab.len() == 1 && aa[0].cond.opposite(&ab[0].cond) {
-                    self.push("condition-changed", format!("IF {}, was the opposite: IF {}{ctx}", ab[0].text, aa[0].text), vec![], Some(aa[0].pos), Some(ab[0].pos));
+                    self.push(
+                        "condition-changed",
+                        format!("IF {}, was the opposite: IF {}{ctx}", ab[0].text, aa[0].text),
+                        vec![],
+                        Some(aa[0].pos),
+                        Some(ab[0].pos),
+                    );
                     self.block(&aa[0].body, &ab[0].body, &format!(" when {}{ctx}", ab[0].text));
                     self.block(oa, ob, &format!(" otherwise{ctx}"));
                     return;
@@ -395,32 +576,66 @@ impl Out<'_> {
                     if let Some(x) = left_a.iter().copied().find(|&x| slot(x, false) == slot(y, true)) {
                         left_a.retain(|&k| k != x);
                         left_b.retain(|&k| k != y);
-                        self.push("condition-changed", format!("tests {}, was {}{ctx}", ab[y].text, aa[x].text), vec![], Some(aa[x].pos), Some(ab[y].pos));
+                        self.push(
+                            "condition-changed",
+                            format!("tests {}, was {}{ctx}", ab[y].text, aa[x].text),
+                            vec![],
+                            Some(aa[x].pos),
+                            Some(ab[y].pos),
+                        );
                         self.block(&aa[x].body, &ab[y].body, &format!(" when {}{ctx}", ab[y].text));
                     }
                 }
                 for x in left_a {
                     // the same test further down: other cases are tried before it now
                     if ab.iter().any(|y| y.cond.same(&aa[x].cond)) {
-                        self.push("branch-order", format!("the case {} is tried in a different order{ctx}", aa[x].text), vec![], Some(aa[x].pos), None);
+                        self.push(
+                            "branch-order",
+                            format!("the case {} is tried in a different order{ctx}", aa[x].text),
+                            vec![],
+                            Some(aa[x].pos),
+                            None,
+                        );
                     } else {
-                        self.push("branch-removed", format!("no longer has a case for {}{ctx}", aa[x].text), aa[x].body.iter().map(|n| short(&n.text)).collect(), Some(aa[x].pos), None);
+                        self.push(
+                            "branch-removed",
+                            format!("no longer has a case for {}{ctx}", aa[x].text),
+                            aa[x].body.iter().map(|n| short(&n.text)).collect(),
+                            Some(aa[x].pos),
+                            None,
+                        );
                     }
                 }
                 for y in left_b {
                     if !aa.iter().any(|x| x.cond.same(&ab[y].cond)) {
-                        self.push("branch-added", format!("new case for {}{ctx}", ab[y].text), ab[y].body.iter().map(|n| short(&n.text)).collect(), None, Some(ab[y].pos));
+                        self.push(
+                            "branch-added",
+                            format!("new case for {}{ctx}", ab[y].text),
+                            ab[y].body.iter().map(|n| short(&n.text)).collect(),
+                            None,
+                            Some(ab[y].pos),
+                        );
                     }
                 }
                 self.block(oa, ob, &format!(" when nothing else matches{ctx}"));
             }
-            _ => self.push("statement-changed", format!("{}, was {}{ctx}", short(&b.text), short(&a.text)), vec![], Some(a.pos), Some(b.pos)),
+            _ => self.push(
+                "statement-changed",
+                format!("{}, was {}{ctx}", short(&b.text), short(&a.text)),
+                vec![],
+                Some(a.pos),
+                Some(b.pos),
+            ),
         }
     }
 }
 
 fn short(s: &str) -> String {
-    if s.chars().count() <= 100 { s.to_string() } else { format!("{}...", s.chars().take(97).collect::<String>()) }
+    if s.chars().count() <= 100 {
+        s.to_string()
+    } else {
+        format!("{}...", s.chars().take(97).collect::<String>())
+    }
 }
 
 /// Enough of a statement to recognise it as a place.
@@ -454,7 +669,11 @@ fn likeness(a: &Node, b: &Node) -> f64 {
             both += 1;
         }
     }
-    if total == 0 { 1.0 } else { 2.0 * both as f64 / total as f64 }
+    if total == 0 {
+        1.0
+    } else {
+        2.0 * both as f64 / total as f64
+    }
 }
 
 pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
@@ -470,7 +689,9 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
     // same paragraph name in another section
     for (j, u) in un.iter().enumerate() {
         if pair[j].is_none() && !u.name.is_empty() {
-            let hits: Vec<usize> = (0..uo.len()).filter(|i| !used.contains(i) && uo[*i].name == u.name).collect();
+            let hits: Vec<usize> = (0..uo.len())
+                .filter(|i| !used.contains(i) && uo[*i].name == u.name)
+                .collect();
             if let [i] = hits[..] {
                 pair[j] = Some(i);
                 used.insert(i);
@@ -479,12 +700,26 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
     }
     let procs = |pair: &[Option<usize>]| {
         let po: HashMap<String, String> = uo.iter().map(|u| (u.key(), format!("@{}", u.key()))).collect();
-        let pn: HashMap<String, String> = un.iter().enumerate().map(|(j, u)| (u.key(), pair[j].map(|i| format!("@{}", uo[i].key())).unwrap_or(format!("@new {}", u.key())))).collect();
+        let pn: HashMap<String, String> = un
+            .iter()
+            .enumerate()
+            .map(|(j, u)| {
+                (
+                    u.key(),
+                    pair[j]
+                        .map(|i| format!("@{}", uo[i].key()))
+                        .unwrap_or(format!("@new {}", u.key())),
+                )
+            })
+            .collect();
         (po, pn)
     };
     let build = |pair: &[Option<usize>]| -> (Vec<Vec<Node>>, Vec<Vec<Node>>) {
         let (po, pn) = procs(pair);
-        (uo.iter().map(|u| nodes(&o.canon(&po, &u.section), u)).collect(), un.iter().map(|u| nodes(&n.canon(&pn, &u.section), u)).collect())
+        (
+            uo.iter().map(|u| nodes(&o.canon(&po, &u.section), u)).collect(),
+            un.iter().map(|u| nodes(&n.canon(&pn, &u.section), u)).collect(),
+        )
     };
     let (mut no, mut nn) = build(&pair);
     // renamed paragraphs: most of the same statements, best match first
@@ -499,10 +734,18 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
             }
             let score = if a.is_empty() && b.is_empty() {
                 // two empty paragraphs (exits) in the same place
-                if i > 0 && j > 0 && pair[j - 1] == Some(i - 1) { 0.7 } else { 0.0 }
+                if i > 0 && j > 0 && pair[j - 1] == Some(i - 1) {
+                    0.7
+                } else {
+                    0.0
+                }
             } else {
                 let same = lcs(a, b, |x, y| x.same(y)).len() as f64;
-                let all: f64 = a.iter().zip(b).map(|(x, y)| if x.verb == y.verb { likeness(x, y) } else { 0.0 }).sum();
+                let all: f64 = a
+                    .iter()
+                    .zip(b)
+                    .map(|(x, y)| if x.verb == y.verb { likeness(x, y) } else { 0.0 })
+                    .sum();
                 (2.0 * same / (a.len() + b.len()) as f64).max(all / a.len().max(b.len()) as f64)
             };
             if score >= 0.6 {
@@ -521,7 +764,14 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
     let (fo, fnew) = (flow(o.model.program, &uo), flow(n.model.program, &un));
     let live_o = |i: usize| everything_runs || fo.opaque || fo.reached.contains(&i);
     let live_n = |j: usize| everything_runs || fnew.opaque || fnew.reached.contains(&j);
-    let mut out = Out { old: o.loaded, new: n.loaded, program: n.model.program.name.clone(), subject: String::new(), dead: false, changes: vec![] };
+    let mut out = Out {
+        old: o.loaded,
+        new: n.loaded,
+        program: n.model.program.name.clone(),
+        subject: String::new(),
+        dead: false,
+        changes: vec![],
+    };
     for (j, u) in un.iter().enumerate() {
         out.subject = u.label();
         match pair[j] {
@@ -530,10 +780,22 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
                 out.dead = true;
                 if old.name != u.name || (u.name.is_empty() && old.section != u.section) {
                     out.subject = u.label();
-                    out.push("paragraph-renamed", format!("{} is now {}", old.label(), u.label()), vec![], Some(old.pos), Some(u.pos));
+                    out.push(
+                        "paragraph-renamed",
+                        format!("{} is now {}", old.label(), u.label()),
+                        vec![],
+                        Some(old.pos),
+                        Some(u.pos),
+                    );
                     out.changes.last_mut().unwrap().subject = u.label();
                 } else if old.section != u.section {
-                    out.push("paragraph-moved", format!("moved from section {} to {}", old.section, u.section), vec![], Some(old.pos), Some(u.pos));
+                    out.push(
+                        "paragraph-moved",
+                        format!("moved from section {} to {}", old.section, u.section),
+                        vec![],
+                        Some(old.pos),
+                        Some(u.pos),
+                    );
                     out.changes.last_mut().unwrap().subject = u.label();
                 }
                 out.dead = !live_o(i) && !live_n(j);
@@ -544,8 +806,20 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
                 // calling it shows up where it is called
                 out.dead = true;
                 let what: Vec<String> = nn[j].iter().take(6).map(|x| short(&x.text)).collect();
-                out.push("paragraph-added", format!("new {} ({} statement{})", u.label(), nn[j].len(), if nn[j].len() == 1 { "" } else { "s" }), what, None, Some(u.pos));
-                out.changes.last_mut().unwrap().subject = format!("{}{}", u.label(), if live_n(j) { "" } else { " (never runs)" });
+                out.push(
+                    "paragraph-added",
+                    format!(
+                        "new {} ({} statement{})",
+                        u.label(),
+                        nn[j].len(),
+                        if nn[j].len() == 1 { "" } else { "s" }
+                    ),
+                    what,
+                    None,
+                    Some(u.pos),
+                );
+                out.changes.last_mut().unwrap().subject =
+                    format!("{}{}", u.label(), if live_n(j) { "" } else { " (never runs)" });
             }
         }
     }
@@ -553,8 +827,15 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
         if !used.contains(&i) && !no[i].is_empty() {
             out.dead = true;
             out.subject = u.label();
-            out.push("paragraph-removed", format!("{} is gone", u.label()), vec![], Some(u.pos), None);
-            out.changes.last_mut().unwrap().subject = format!("{}{}", u.label(), if live_o(i) { "" } else { " (never ran)" });
+            out.push(
+                "paragraph-removed",
+                format!("{} is gone", u.label()),
+                vec![],
+                Some(u.pos),
+                None,
+            );
+            out.changes.last_mut().unwrap().subject =
+                format!("{}{}", u.label(), if live_o(i) { "" } else { " (never ran)" });
         }
     }
     order(&uo, &un, &no, &nn, &pair, &fo, &fnew, everything_runs, &mut out);
@@ -566,9 +847,25 @@ pub fn compare(o: &Side, n: &Side, everything_runs: bool) -> Vec<Change> {
 /// PERFORM or GO TO range whose paragraphs were moved about. Paragraphs that do
 /// nothing (`P-EXIT. EXIT.`) don't count as places, only as ends of ranges.
 #[allow(clippy::too_many_arguments)]
-fn order(uo: &[Unit], un: &[Unit], no: &[Vec<Node>], nn: &[Vec<Node>], pair: &[Option<usize>], fo: &Flow, fnew: &Flow, everywhere: bool, out: &mut Out) {
+fn order(
+    uo: &[Unit],
+    un: &[Unit],
+    no: &[Vec<Node>],
+    nn: &[Vec<Node>],
+    pair: &[Option<usize>],
+    fo: &Flow,
+    fnew: &Flow,
+    everywhere: bool,
+    out: &mut Out,
+) {
     let (eo, en) = (|i: usize| no[i].is_empty(), |j: usize| nn[j].is_empty());
-    let same = |a: usize, b: usize| if a >= BACK || b >= BACK { a == b } else { pair[b] == Some(a) };
+    let same = |a: usize, b: usize| {
+        if a >= BACK || b >= BACK {
+            a == b
+        } else {
+            pair[b] == Some(a)
+        }
+    };
     let name = |us: &[Unit], i: usize| match i {
         END => "the end of the program".to_string(),
         BACK => "the end of the PERFORM".to_string(),
@@ -591,7 +888,11 @@ fn order(uo: &[Unit], un: &[Unit], no: &[Vec<Node>], nn: &[Vec<Node>], pair: &[O
             return;
         }
         out.dead = false;
-        out.subject = if who < BACK { un[who].label() } else { "the program".into() };
+        out.subject = if who < BACK {
+            un[who].label()
+        } else {
+            "the program".into()
+        };
         let msg = match from {
             Some(_) => format!("after it, control goes on to {}, was {}", name(un, y), name(uo, x)),
             None => format!("starting there runs {} first, was {}", name(un, y), name(uo, x)),
@@ -622,7 +923,10 @@ fn order(uo: &[Unit], un: &[Unit], no: &[Vec<Node>], nn: &[Vec<Node>], pair: &[O
         }
         // the same names, in both; other names are changed statements
         for &(a, ea, na) in &fo.calls[i] {
-            for &(b, eb, _) in fnew.calls[j].iter().filter(|c| pair[c.0] == Some(a) && pair[c.2] == Some(na)) {
+            for &(b, eb, _) in fnew.calls[j]
+                .iter()
+                .filter(|c| pair[c.0] == Some(a) && pair[c.2] == Some(na))
+            {
                 go(&mut todo, out, None, (a, ea), (b, eb));
             }
         }
@@ -636,7 +940,13 @@ fn order(uo: &[Unit], un: &[Unit], no: &[Vec<Node>], nn: &[Vec<Node>], pair: &[O
     if said.is_empty() && kept.windows(2).any(|w| w[0] > w[1]) {
         out.dead = true;
         out.subject = "paragraph order".into();
-        out.push("paragraphs-reordered", "paragraphs are in a different order, and they still run in the same one".into(), vec![], None, None);
+        out.push(
+            "paragraphs-reordered",
+            "the paragraphs were moved around, and still run in the same order".into(),
+            vec![],
+            None,
+            None,
+        );
         out.changes.last_mut().unwrap().subject = "paragraph order".into();
     }
 }

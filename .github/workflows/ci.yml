@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CRUSTSMITH_SHA: 711e40b6ed6bfef04441ac5d06188bab3240a793
+  COBFRONT_SHA: a9465c345e4954381b3d42b26b77f76dacd946d0
+  COBLS_SHA: 364233d
+
+jobs:
+  validate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gnucobol3 shellcheck
+      - run: make validate
+      - run: shellcheck tools/*.sh tools/web/*.sh
+
+  soundness:
+    name: soundness (random changes, run with GnuCOBOL)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gnucobol3
+      - name: crustsmith, cobfront and cobls
+        run: |
+          mkdir deps
+          for r in crustsmith:$CRUSTSMITH_SHA cobfront:$COBFRONT_SHA cobls:$COBLS_SHA; do
+            git clone -q "https://github.com/cobolverse/${r%%:*}" "deps/${r%%:*}"
+            git -C "deps/${r%%:*}" checkout -q "${r##*:}"
+          done
+          cargo build -q --release --manifest-path deps/crustsmith/Cargo.toml
+          cargo build -q --release --manifest-path deps/cobfront/Cargo.toml
+      - run: make layout SIBLINGS=deps
+      - name: The same programs on every pull request
+        if: github.event_name != 'schedule'
+        run: make soundness SIBLINGS=deps SOUNDNESS="--programs 120"
+      - name: New programs every week
+        if: github.event_name == 'schedule'
+        run: make soundness SIBLINGS=deps SOUNDNESS="--programs 1000 --seed ${{ github.run_number }}000"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: misses
+          path: build/soundness
+
+  action:
+    name: the action, on this repository
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./
+        with:
+          paths: examples

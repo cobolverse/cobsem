@@ -43,17 +43,34 @@ pub struct Findings {
 
 impl Findings {
     pub fn one(report: Report, problems: Vec<String>) -> Self {
-        Findings { impact: report.impact, reports: vec![report], copybooks: vec![], problems, compared: 1, tree: false }
+        Findings {
+            impact: report.impact,
+            reports: vec![report],
+            copybooks: vec![],
+            problems,
+            compared: 1,
+            tree: false,
+        }
     }
 
     fn summary(&self) -> String {
         let n = self.reports.len();
         let s = |n: usize| if n == 1 { "" } else { "s" };
         if n == 0 {
-            return format!("no COBOL changed ({} program{} compared)", self.compared, s(self.compared));
+            return format!(
+                "no COBOL changed ({} program{} compared)",
+                self.compared,
+                s(self.compared)
+            );
         }
         let c = |i: Impact| self.reports.iter().filter(|r| r.impact == i).count();
-        format!("{n} file{} changed: {} breaking, {} behavior, {} with the same meaning", s(n), c(Impact::Breaking), c(Impact::Behavior), c(Impact::Safe))
+        format!(
+            "{n} file{} changed: {} breaking, {} behavior, {} with the same meaning",
+            s(n),
+            c(Impact::Breaking),
+            c(Impact::Behavior),
+            c(Impact::Safe)
+        )
     }
 
     pub fn text(&self, all: bool, color: bool) -> String {
@@ -130,7 +147,11 @@ impl Tree {
             for e in std::fs::read_dir(root.join(rel))? {
                 let e = e?;
                 let name = e.file_name().to_string_lossy().into_owned();
-                let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+                let path = if rel.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{rel}/{name}")
+                };
                 let kind = e.file_type()?;
                 if kind.is_dir() {
                     if !name.starts_with('.') {
@@ -156,7 +177,11 @@ impl Tree {
                 dirs.push(d);
             }
         }
-        Tree { root: root.to_path_buf(), files, include: dirs }
+        Tree {
+            root: root.to_path_buf(),
+            files,
+            include: dirs,
+        }
     }
 
     fn read(&self, rel: &str, ext: &Extensions) -> Option<Loaded> {
@@ -164,7 +189,13 @@ impl Tree {
             return None;
         }
         let text = decode(&std::fs::read(self.root.join(rel)).ok()?);
-        let mut l = InTree { root: &self.root, fs: FsLoader { include_dirs: self.include.clone(), ..Default::default() } };
+        let mut l = InTree {
+            root: &self.root,
+            fs: FsLoader {
+                include_dirs: self.include.clone(),
+                ..Default::default()
+            },
+        };
         Some(load_source(&text, rel, &mut l, ext))
     }
 }
@@ -178,7 +209,10 @@ struct InTree<'a> {
 impl CopyLoader for InTree<'_> {
     fn load(&mut self, name: &str, library: Option<&str>, from: &str) -> Result<(String, Vec<u8>), String> {
         let (path, bytes) = self.fs.load(name, library, &self.root.join(from).to_string_lossy())?;
-        let rel = Path::new(&path).strip_prefix(self.root).map(|p| p.to_string_lossy().into_owned()).unwrap_or(path);
+        let rel = Path::new(&path)
+            .strip_prefix(self.root)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or(path);
         Ok((rel, bytes))
     }
 }
@@ -186,7 +220,12 @@ impl CopyLoader for InTree<'_> {
 /// Parse errors, as `file:line: message`.
 pub fn problems(l: &Loaded) -> Vec<String> {
     if l.parsed.has_errors() {
-        l.parsed.diagnostics.iter().filter(|d| d.severity == cobfront::diag::Severity::Error).map(|d| d.render(&l.parsed.pre.files)).collect()
+        l.parsed
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == cobfront::diag::Severity::Error)
+            .map(|d| d.render(&l.parsed.pre.files))
+            .collect()
     } else {
         vec![]
     }
@@ -194,12 +233,29 @@ pub fn problems(l: &Loaded) -> Vec<String> {
 
 /// `only`: relative paths to report on; empty means everything.
 pub fn compare(old: &Tree, new: &Tree, only: &[String], ext: &Extensions, opts: &Options) -> Findings {
-    let wanted = |f: &str| only.is_empty() || only.iter().any(|o| o.is_empty() || f == o || f.strip_prefix(o.as_str()).is_some_and(|r| r.starts_with('/')));
-    let mut out = Findings { impact: Impact::Safe, reports: vec![], copybooks: vec![], problems: vec![], compared: 0, tree: true };
+    let wanted = |f: &str| {
+        only.is_empty()
+            || only
+                .iter()
+                .any(|o| o.is_empty() || f == o || f.strip_prefix(o.as_str()).is_some_and(|r| r.starts_with('/')))
+    };
+    let mut out = Findings {
+        impact: Impact::Safe,
+        reports: vec![],
+        copybooks: vec![],
+        problems: vec![],
+        compared: 0,
+        tree: true,
+    };
     let all: BTreeSet<&String> = old.files.union(&new.files).collect();
     let mut changed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for f in all.iter().filter(|f| is_copybook(f)) {
-        let bytes = |t: &Tree| t.files.contains(*f).then(|| std::fs::read(t.root.join(f)).ok()).flatten();
+        let bytes = |t: &Tree| {
+            t.files
+                .contains(*f)
+                .then(|| std::fs::read(t.root.join(f)).ok())
+                .flatten()
+        };
         if bytes(old) != bytes(new) {
             changed.insert(f.to_string(), BTreeSet::new());
         }
@@ -222,7 +278,11 @@ pub fn compare(old: &Tree, new: &Tree, only: &[String], ext: &Extensions, opts: 
         if same || !wanted(f) {
             continue;
         }
-        let bad: Vec<String> = [("old", &a), ("new", &b)].iter().filter_map(|(w, l)| l.as_ref().map(|l| (w, problems(l)))).flat_map(|(w, p)| p.into_iter().map(move |p| format!("{w} {p}"))).collect();
+        let bad: Vec<String> = [("old", &a), ("new", &b)]
+            .iter()
+            .filter_map(|(w, l)| l.as_ref().map(|l| (w, problems(l))))
+            .flat_map(|(w, p)| p.into_iter().map(move |p| format!("{w} {p}")))
+            .collect();
         if !bad.is_empty() {
             out.problems.extend(bad);
             continue;
@@ -239,10 +299,17 @@ pub fn compare(old: &Tree, new: &Tree, only: &[String], ext: &Extensions, opts: 
         if !wanted(f) {
             continue;
         }
-        out.copybooks.push(Reach { file: f.clone(), programs: users.iter().cloned().collect() });
+        out.copybooks.push(Reach {
+            file: f.clone(),
+            programs: users.iter().cloned().collect(),
+        });
         match (old.read(f, ext), new.read(f, ext)) {
             (Some(a), Some(b)) => {
-                let bad: Vec<String> = problems(&a).into_iter().map(|p| format!("old {p}")).chain(problems(&b).into_iter().map(|p| format!("new {p}"))).collect();
+                let bad: Vec<String> = problems(&a)
+                    .into_iter()
+                    .map(|p| format!("old {p}"))
+                    .chain(problems(&b).into_iter().map(|p| format!("new {p}")))
+                    .collect();
                 if bad.is_empty() {
                     out.reports.push(diff(&a, &b, opts));
                 } else if users.is_empty() {
@@ -250,7 +317,9 @@ pub fn compare(old: &Tree, new: &Tree, only: &[String], ext: &Extensions, opts: 
                     out.problems.extend(bad);
                 }
             }
-            (a, b) => out.reports.extend(b.map(|b| one_sided(&b, f, true)).or(a.map(|a| one_sided(&a, f, false)))),
+            (a, b) => out
+                .reports
+                .extend(b.map(|b| one_sided(&b, f, true)).or(a.map(|a| one_sided(&a, f, false)))),
         }
     }
     out.reports.extend(programs);
@@ -266,18 +335,40 @@ fn one_sided(l: &Loaded, f: &str, added: bool) -> Report {
         (false, false) => (Impact::Breaking, "program-removed"),
         (false, true) => (Impact::Breaking, "copybook-removed"),
     };
-    let place = l.parsed.unit.programs.first().map(|p| l.place(p.pos)).filter(|p| p.line > 0);
+    let place = l
+        .parsed
+        .unit
+        .programs
+        .first()
+        .map(|p| l.place(p.pos))
+        .filter(|p| p.line > 0);
     let change = crate::report::Change {
         impact,
         kind,
-        program: l.parsed.unit.programs.first().map(|p| p.name.clone()).unwrap_or_default(),
+        program: l
+            .parsed
+            .unit
+            .programs
+            .first()
+            .map(|p| p.name.clone())
+            .unwrap_or_default(),
         subject: what.into(),
-        message: if added { format!("new {what}") } else { format!("the {what} is gone") },
+        message: if added {
+            format!("new {what}")
+        } else {
+            format!("the {what} is gone")
+        },
         details: vec![],
         old: if added { None } else { place.clone() },
         new: if added { place } else { None },
     };
-    Report { old: f.into(), new: f.into(), impact, changes: vec![change], warnings: vec![] }
+    Report {
+        old: f.into(),
+        new: f.into(),
+        impact,
+        changes: vec![change],
+        warnings: vec![],
+    }
 }
 
 /// A directory deleted when dropped.
@@ -295,7 +386,9 @@ fn git(dir: &Path, args: &[&str], index: Option<&Path>) -> io::Result<Vec<u8>> {
     if let Some(i) = index {
         c.env("GIT_INDEX_FILE", i);
     }
-    let o = c.output().map_err(|e| io::Error::new(e.kind(), format!("cannot run git: {e}")))?;
+    let o = c
+        .output()
+        .map_err(|e| io::Error::new(e.kind(), format!("cannot run git: {e}")))?;
     if !o.status.success() {
         return Err(io::Error::other(String::from_utf8_lossy(&o.stderr).trim().to_string()));
     }
@@ -310,8 +403,15 @@ pub struct Repo {
 
 impl Repo {
     pub fn here() -> io::Result<Repo> {
-        let line = |a: &str| -> io::Result<String> { Ok(String::from_utf8_lossy(&git(Path::new("."), &["rev-parse", a], None)?).trim_end_matches('\n').to_string()) };
-        Ok(Repo { top: PathBuf::from(line("--show-toplevel")?), prefix: line("--show-prefix")? })
+        let line = |a: &str| -> io::Result<String> {
+            Ok(String::from_utf8_lossy(&git(Path::new("."), &["rev-parse", a], None)?)
+                .trim_end_matches('\n')
+                .to_string())
+        };
+        Ok(Repo {
+            top: PathBuf::from(line("--show-toplevel")?),
+            prefix: line("--show-prefix")?,
+        })
     }
 
     /// The COBOL files of one revision, checked out into a scratch directory.
@@ -319,15 +419,34 @@ impl Repo {
     pub fn revision(&self, rev: &str, include: &[PathBuf]) -> io::Result<(Tree, Scratch)> {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
-        let id = git(&self.top, &["rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{rev}^{{tree}}")], None).map_err(|_| io::Error::other(format!("no revision {rev}")))?;
+        let id = git(
+            &self.top,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &format!("{rev}^{{tree}}"),
+            ],
+            None,
+        )
+        .map_err(|_| io::Error::other(format!("no revision {rev}")))?;
         let id = String::from_utf8_lossy(&id).trim().to_string();
-        let dir = std::env::temp_dir().join(format!("cobsem-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "cobsem-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir(&dir)?;
         let scratch = Scratch(dir.clone());
         let index = dir.join(".index");
         git(&self.top, &["read-tree", &id], Some(&index))?;
         let listed = git(&self.top, &["ls-files", "-z"], Some(&index))?;
-        let names: Vec<String> = String::from_utf8_lossy(&listed).split('\0').filter(|f| is_program(f) || is_copybook(f)).map(String::from).collect();
+        let names: Vec<String> = String::from_utf8_lossy(&listed)
+            .split('\0')
+            .filter(|f| is_program(f) || is_copybook(f))
+            .map(String::from)
+            .collect();
         let prefix = format!("--prefix={}/", dir.display());
         for chunk in names.chunks(500) {
             let mut args = vec!["checkout-index", "-q", "-f", prefix.as_str(), "--"];
@@ -341,8 +460,16 @@ impl Repo {
 
     /// The files on disk that git doesn't ignore.
     pub fn work_tree(&self, include: &[PathBuf]) -> io::Result<Tree> {
-        let listed = git(&self.top, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"], None)?;
-        let files = String::from_utf8_lossy(&listed).split('\0').filter(|f| (is_program(f) || is_copybook(f)) && self.top.join(f).is_file()).map(String::from).collect();
+        let listed = git(
+            &self.top,
+            &["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            None,
+        )?;
+        let files = String::from_utf8_lossy(&listed)
+            .split('\0')
+            .filter(|f| (is_program(f) || is_copybook(f)) && self.top.join(f).is_file())
+            .map(String::from)
+            .collect();
         Ok(Tree::new(&self.top, files, include))
     }
 }

@@ -81,10 +81,14 @@ impl Report {
         if self.changes.is_empty() {
             return "same meaning".into();
         }
-        let parts: Vec<String> = [n(Impact::Breaking, "breaking"), n(Impact::Behavior, "behavior"), n(Impact::Safe, "safe")]
-            .into_iter()
-            .flatten()
-            .collect();
+        let parts: Vec<String> = [
+            n(Impact::Breaking, "breaking"),
+            n(Impact::Behavior, "behavior"),
+            n(Impact::Safe, "safe"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         match self.impact {
             Impact::Safe => format!("same meaning ({})", parts.join(", ")),
             _ => parts.join(", "),
@@ -92,6 +96,7 @@ impl Report {
     }
 
     /// Changes to show, worst first, grouped by program and subject in source order.
+    #[allow(clippy::type_complexity)]
     fn groups(&self, all: bool) -> Vec<(Impact, Vec<(String, Vec<&Change>)>)> {
         let mut out = vec![];
         for i in [Impact::Breaking, Impact::Behavior, Impact::Safe] {
@@ -100,7 +105,11 @@ impl Report {
             }
             let mut groups: Vec<(String, Vec<&Change>)> = vec![];
             for c in self.changes.iter().filter(|c| c.impact == i) {
-                let key = if self.many_programs() { format!("{}: {}", c.program, c.subject) } else { c.subject.clone() };
+                let key = if self.many_programs() {
+                    format!("{}: {}", c.program, c.subject)
+                } else {
+                    c.subject.clone()
+                };
                 match groups.iter_mut().find(|g| g.0 == key) {
                     Some(g) => g.1.push(c),
                     None => groups.push((key, vec![c])),
@@ -126,7 +135,13 @@ impl Report {
     }
 
     pub fn text(&self, all: bool, color: bool) -> String {
-        let paint = |code: &str, s: &str| if color { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() };
+        let paint = |code: &str, s: &str| {
+            if color {
+                format!("\x1b[{code}m{s}\x1b[0m")
+            } else {
+                s.to_string()
+            }
+        };
         let mut s = format!("{}: {}\n", paint("1", &self.title()), self.verdict());
         for (i, groups) in self.groups(all) {
             let (code, what) = match i {
@@ -138,7 +153,11 @@ impl Report {
             for (g, cs) in groups {
                 s += &format!("  {}\n", paint("1", &g));
                 for c in cs {
-                    let at = c.new.as_ref().or(c.old.as_ref()).map(|p| format!("  [{}{}]", if c.new.is_none() { "old " } else { "" }, p));
+                    let at = c
+                        .new
+                        .as_ref()
+                        .or(c.old.as_ref())
+                        .map(|p| format!("  [{}{}]", if c.new.is_none() { "old " } else { "" }, p));
                     s += &format!("    {}{}\n", c.message, paint("2", &at.unwrap_or_default()));
                     for d in &c.details {
                         s += &format!("      {d}\n");
@@ -148,7 +167,10 @@ impl Report {
         }
         let hidden = self.count(Impact::Safe);
         if !all && hidden > 0 && self.impact != Impact::Safe {
-            s += &format!("\n{hidden} safe change{} not shown (--all)\n", if hidden == 1 { "" } else { "s" });
+            s += &format!(
+                "\n{hidden} safe change{} not shown (--all)\n",
+                if hidden == 1 { "" } else { "s" }
+            );
         }
         for w in &self.warnings {
             s += &format!("note: {w}\n");
@@ -173,7 +195,13 @@ impl Report {
             for (g, cs) in groups {
                 s += &format!("\n- {}\n", md(&g));
                 for c in cs {
-                    let at = c.new.as_ref().or(c.old.as_ref()).map(|p| format!(" <sub>{}{}</sub>", if c.new.is_none() { "old " } else { "" }, md(&p.to_string())));
+                    let at = c.new.as_ref().or(c.old.as_ref()).map(|p| {
+                        format!(
+                            " <sub>{}{}</sub>",
+                            if c.new.is_none() { "old " } else { "" },
+                            md(&p.to_string())
+                        )
+                    });
                     s += &format!("  - {}{}\n", md(&c.message), at.unwrap_or_default());
                     for d in &c.details {
                         s += &format!("    - {}\n", md(d));

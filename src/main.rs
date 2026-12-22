@@ -82,7 +82,12 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
             _ if s.starts_with("-I") && s.len() > 2 => ("-I".to_string(), Some(s[2..].to_string())),
             _ => (s.clone(), None),
         };
-        let mut value = || given.take().or_else(|| it.next()).ok_or(format!("{name} needs a value"));
+        let mut value = || {
+            given
+                .take()
+                .or_else(|| it.next())
+                .ok_or(format!("{name} needs a value"))
+        };
         match name.as_str() {
             "-I" => {
                 let d = PathBuf::from(value()?);
@@ -110,11 +115,14 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
             }
             "--binary-size" => {
                 let v = value()?;
-                a.opts.binary_size = BinarySize::parse(&v).ok_or(format!("unknown binary size {v}: use 1-2-4-8, 1--8 or 2-4-8"))?;
+                a.opts.binary_size =
+                    BinarySize::parse(&v).ok_or(format!("unknown binary size {v}: use 1-2-4-8, 1--8 or 2-4-8"))?;
             }
             "--ext" => {
                 let n = value()?;
-                a.ext = Extensions::preset(&n).ok_or(format!("unknown extension set {n}: use ferrobol, cobol2rust, all or none"))?;
+                a.ext = Extensions::preset(&n).ok_or(format!(
+                    "unknown extension set {n}: use ferrobol, cobol2rust, all or none"
+                ))?;
             }
             "--all" => a.all = true,
             "--keep-going" => a.keep_going = true,
@@ -125,7 +133,8 @@ fn parse(args: Vec<String>) -> Result<Args, String> {
 }
 
 fn files(a: &Args, old: &Path, new: &Path) -> Result<Findings, String> {
-    let load = |p: &Path, inc: &[PathBuf]| load_file(p, inc, &a.ext).map_err(|e| format!("cannot read {}: {e}", p.display()));
+    let load =
+        |p: &Path, inc: &[PathBuf]| load_file(p, inc, &a.ext).map_err(|e| format!("cannot read {}: {e}", p.display()));
     let (o, n) = (load(old, &a.old_include)?, load(new, &a.new_include)?);
     let bad: Vec<String> = problems(&o).into_iter().chain(problems(&n)).collect();
     if !bad.is_empty() && !a.keep_going {
@@ -144,7 +153,13 @@ fn run(a: &Args) -> Result<Findings, String> {
         if let Some(r) = paths.first().filter(|p| !Path::new(p).exists()) {
             match r.split_once("..") {
                 Some((x, y)) => {
-                    let or_head = |s: &str| if s.is_empty() { "HEAD".to_string() } else { s.to_string() };
+                    let or_head = |s: &str| {
+                        if s.is_empty() {
+                            "HEAD".to_string()
+                        } else {
+                            s.to_string()
+                        }
+                    };
                     (from, to) = (or_head(x), Some(or_head(y.trim_start_matches('.'))));
                 }
                 None => from = r.clone(),
@@ -158,15 +173,30 @@ fn run(a: &Args) -> Result<Findings, String> {
                 let (new, _keep) = repo.revision(&t, &a.new_include).map_err(e)?;
                 compare(&old, &new, &only, &a.ext, &a.opts)
             }
-            None => compare(&old, &repo.work_tree(&a.new_include).map_err(e)?, &only, &a.ext, &a.opts),
+            None => compare(
+                &old,
+                &repo.work_tree(&a.new_include).map_err(e)?,
+                &only,
+                &a.ext,
+                &a.opts,
+            ),
         });
     }
-    let [old, new] = a.rest.as_slice() else { return Err("needs an OLD and a NEW (see --help)".into()) };
+    let [old, new] = a.rest.as_slice() else {
+        return Err("needs an OLD and a NEW (see --help)".into());
+    };
     let (old, new) = (Path::new(old), Path::new(new));
     match (old.is_dir(), new.is_dir()) {
         (true, true) => {
-            let t = |p: &Path, inc: &[PathBuf]| Tree::walk(p, inc).map_err(|e| format!("cannot read {}: {e}", p.display()));
-            Ok(compare(&t(old, &a.old_include)?, &t(new, &a.new_include)?, &[], &a.ext, &a.opts))
+            let t =
+                |p: &Path, inc: &[PathBuf]| Tree::walk(p, inc).map_err(|e| format!("cannot read {}: {e}", p.display()));
+            Ok(compare(
+                &t(old, &a.old_include)?,
+                &t(new, &a.new_include)?,
+                &[],
+                &a.ext,
+                &a.opts,
+            ))
         }
         (false, false) => files(a, old, new),
         _ => Err("OLD and NEW must both be files or both be directories".into()),

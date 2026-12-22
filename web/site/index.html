@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cobsem: a diff that reads COBOL</title>
+<meta name="description" content="cobsem compares two versions of a COBOL program by meaning: which fields moved and by how many bytes, which conditions changed, which programs a copybook reaches. Try it in your browser.">
+<meta property="og:title" content="cobsem: a diff that reads COBOL">
+<meta property="og:description" content="“EMP-RATE moved 4 bytes later because EMP-NAME grew 4 bytes”, instead of two walls of lines.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f7f5ec'/%3E%3Cpath d='M4 11h15M11 21h17' stroke='%23223a5e' stroke-width='6'/%3E%3Cpath d='M20 11h5' stroke='%23b3261e' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#">cobsem</a>
+  <nav>
+    <a href="#try">Try it</a>
+    <a href="#impact">What it says</a>
+    <a href="#use">Use it</a>
+    <a href="#trust">Can you trust it?</a>
+    <a href="https://github.com/cobolverse/cobsem">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="intro">
+  <h1>EMP-RATE moved 4 bytes.</h1>
+  <p>
+    A line diff shows you that <code>PIC X(20)</code> became <code>PIC X(24)</code>. It doesn't
+    tell you that every field after it moved, that the files on disk no longer fit, or that the
+    forty other red lines are only a renamed switch. cobsem compares two versions of a COBOL
+    program by what they mean.
+  </p>
+</section>
+
+<section id="try" aria-label="Playground">
+  <div class="bar">
+    <label>Example <select id="example"></select></label>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Files"></div>
+    <label class="right">COMP sizes
+      <select id="binary">
+        <option value="1-2-4-8">1-2-4-8 (GnuCOBOL)</option>
+        <option value="2-4-8">2-4-8 (IBM)</option>
+        <option value="1--8">1--8 (smallest)</option>
+      </select>
+    </label>
+  </div>
+  <div class="sheets">
+    <div class="sheet"><h2>Before</h2><div class="editor"><pre class="nums" id="nums-old" aria-hidden="true"></pre><textarea id="old" spellcheck="false" wrap="off" aria-label="The old version"></textarea></div></div>
+    <div class="sheet"><h2>After</h2><div class="editor"><pre class="nums" id="nums-new" aria-hidden="true"></pre><textarea id="new" spellcheck="false" wrap="off" aria-label="The new version"></textarea></div></div>
+  </div>
+  <p class="verdict" id="verdict" role="status">Loading the comparer…</p>
+  <div id="maps"></div>
+  <div id="changes"></div>
+</section>
+
+<section id="impact">
+  <h2>Three kinds of change</h2>
+  <dl class="kinds">
+    <div class="breaking"><dt>Breaking</dt><dd>Something outside the program has to change with it: a file's record, a parameter, a copybook's layout, the program's name.</dd></div>
+    <div class="behavior"><dt>Behavior</dt><dd>This program may do something different: a condition, a statement, a field that now cuts a value short, a paragraph that falls into another one.</dd></div>
+    <div class="safe"><dt>Safe</dt><dd>The same program, written differently: renamed data and paragraphs, <code>EVALUATE</code> for nested <code>IF</code>s, a level 88 for the comparison it stands for, paragraphs in another order, formatting.</dd></div>
+  </dl>
+</section>
+
+<section id="use">
+  <h2>Use it</h2>
+  <div class="uses">
+    <div>
+      <h3>On your machine</h3>
+      <pre>cargo install --git https://github.com/cobolverse/cobsem
+
+cobsem old/PAYROLL.cbl new/PAYROLL.cbl -I copybooks
+cobsem old/ new/</pre>
+      <p>Exit status 0 means the same meaning, 1 a change in meaning, 2 that something couldn't be read. <code>--format json</code> and <code>--format markdown</code> are for other programs.</p>
+    </div>
+    <div>
+      <h3>In a git repository</h3>
+      <pre>cobsem git                 # HEAD against your work tree
+cobsem git main..my-branch</pre>
+      <p>Change a copybook and it names every program that reads it, and what happened to each.</p>
+    </div>
+    <div>
+      <h3>On pull requests</h3>
+      <pre>- uses: actions/checkout@v7
+  with: { fetch-depth: 2 }
+- uses: cobolverse/cobsem@main
+  with: { fail-on: breaking }</pre>
+      <p>Writes the report to the job's summary, and fails the check at the level you choose.</p>
+    </div>
+  </div>
+</section>
+
+<section id="trust">
+  <h2>Can you trust “same meaning”?</h2>
+  <p>
+    That is the answer that must never be wrong, so it is tested with GnuCOBOL. Random programs
+    from <a href="https://cobolverse.github.io/crustsmith/">crustsmith</a> get random small changes, and both
+    versions are compiled and run. When they print different things, cobsem has to have said so.
+  </p>
+  <div class="numbers" id="numbers"></div>
+  <p>
+    It leans the other way on purpose: a change it can't prove harmless is reported, even if no run
+    of the program would show it. It knows the programs and copybooks you give it, not your compiler's options or
+    what other programs do with a file. <code>EXEC SQL</code> and <code>EXEC CICS</code> are compared as text, and so are
+    the REPORT and COMMUNICATION sections.
+  </p>
+</section>
+</main>
+
+<footer>
+  <p>cobsem is part of <a href="https://cobolverse.github.io/">cobolverse</a>. It reads COBOL with
+  <a href="https://cobolverse.github.io/cobfront/">cobfront</a> and lays records out the way
+  <a href="https://github.com/cobolverse/cobls">cobls</a> does. MIT license. <span id="build"></span></p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

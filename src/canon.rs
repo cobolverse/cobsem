@@ -47,7 +47,11 @@ pub struct Arm {
 #[derive(Debug, Clone)]
 pub enum Body {
     /// A statement and the statements inside it (`AT END`, an inline PERFORM...).
-    Plain { key: String, full: String, parts: Vec<(String, Vec<Node>)> },
+    Plain {
+        key: String,
+        full: String,
+        parts: Vec<(String, Vec<Node>)>,
+    },
     /// IF / ELSE IF / EVALUATE: the first arm that holds, else `other`.
     Choice { arms: Vec<Arm>, other: Vec<Node> },
 }
@@ -63,15 +67,37 @@ pub struct Node {
 impl Node {
     pub fn same(&self, o: &Node) -> bool {
         match (&self.body, &o.body) {
-            (Body::Plain { key: a, full: af, parts: ap }, Body::Plain { key: b, full: bf, parts: bp }) => {
-                (a == b || af == bf) && ap.len() == bp.len() && ap.iter().zip(bp).all(|(x, y)| x.0 == y.0 && same_all(&x.1, &y.1))
+            (
+                Body::Plain {
+                    key: a,
+                    full: af,
+                    parts: ap,
+                },
+                Body::Plain {
+                    key: b,
+                    full: bf,
+                    parts: bp,
+                },
+            ) => {
+                (a == b || af == bf)
+                    && ap.len() == bp.len()
+                    && ap.iter().zip(bp).all(|(x, y)| x.0 == y.0 && same_all(&x.1, &y.1))
             }
             (Body::Choice { arms: a, other: ao }, Body::Choice { arms: b, other: bo }) => {
-                if a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.cond.same(&y.cond) && same_all(&x.body, &y.body)) && same_all(ao, bo) {
+                if a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(x, y)| x.cond.same(&y.cond) && same_all(&x.body, &y.body))
+                    && same_all(ao, bo)
+                {
                     return true;
                 }
                 // IF A x ELSE y  is  IF NOT A y ELSE x
-                a.len() == 1 && b.len() == 1 && a[0].cond.opposite(&b[0].cond) && same_all(&a[0].body, bo) && same_all(ao, &b[0].body)
+                a.len() == 1
+                    && b.len() == 1
+                    && a[0].cond.opposite(&b[0].cond)
+                    && same_all(&a[0].body, bo)
+                    && same_all(ao, &b[0].body)
             }
             _ => false,
         }
@@ -109,7 +135,12 @@ impl Canon<'_> {
             return self.ids[i].clone();
         }
         if let Some(&t) = self.model.indexes.get(&id.name) {
-            let n = self.model.items[t].laid.index_names.iter().position(|x| *x == id.name).unwrap_or(0);
+            let n = self.model.items[t]
+                .laid
+                .index_names
+                .iter()
+                .position(|x| *x == id.name)
+                .unwrap_or(0);
             return format!("index{n}({})", self.ids[t]);
         }
         if let (Some(m), Some(ids)) = (self.model.outer(), self.outer) {
@@ -145,7 +176,11 @@ impl Canon<'_> {
     }
 
     fn refmod(&self, r: &RefMod) -> String {
-        format!("({}:{})", self.expr(&r.start, true), r.length.as_ref().map(|l| self.expr(l, true)).unwrap_or_default())
+        format!(
+            "({}:{})",
+            self.expr(&r.start, true),
+            r.length.as_ref().map(|l| self.expr(l, true)).unwrap_or_default()
+        )
     }
 
     pub fn ident(&self, id: &Ident) -> String {
@@ -167,7 +202,9 @@ impl Canon<'_> {
             Operand::Ident { ident } => {
                 // a level 78 or CONSTANT stands for its value
                 if let Some(e) = self.item(ident).and_then(|i| self.model.items[i].ast.constant.as_ref()) {
-                    if ident.refmod.is_none() && !matches!(e, Expr::Operand { operand: Operand::Ident { ident: i2 } } if i2.name == ident.name) {
+                    if ident.refmod.is_none()
+                        && !matches!(e, Expr::Operand { operand: Operand::Ident { ident: i2 } } if i2.name == ident.name)
+                    {
                         return self.expr(e, numeric);
                     }
                 }
@@ -179,7 +216,13 @@ impl Canon<'_> {
             Operand::AllLiteral { lit } => format!("ALL {}", Self::literal(lit, false)),
             Operand::Function { call } => {
                 let a: Vec<String> = call.args.iter().map(|a| self.expr(a, false)).collect();
-                format!("FUNCTION {}({}{}){}", call.name, a.join(","), call.modifier.as_deref().map(|m| format!(" {m}")).unwrap_or_default(), call.refmod.as_ref().map(|r| self.refmod(r)).unwrap_or_default())
+                format!(
+                    "FUNCTION {}({}{}){}",
+                    call.name,
+                    a.join(","),
+                    call.modifier.as_deref().map(|m| format!(" {m}")).unwrap_or_default(),
+                    call.refmod.as_ref().map(|r| self.refmod(r)).unwrap_or_default()
+                )
             }
             Operand::LengthOf { ident } => format!("LENGTH OF {}", self.ident(ident)),
             Operand::AddressOf { ident } => format!("ADDRESS OF {}", self.ident(ident)),
@@ -193,14 +236,21 @@ impl Canon<'_> {
             // intermediate results are
             Expr::Neg { expr } => format!("-({})", self.expr(expr, false)),
             Expr::Plus { expr } => self.expr(expr, false),
-            Expr::Binary { op, left, right } => format!("({} {} {})", self.expr(left, false), op.symbol(), self.expr(right, false)),
+            Expr::Binary { op, left, right } => format!(
+                "({} {} {})",
+                self.expr(left, false),
+                op.symbol(),
+                self.expr(right, false)
+            ),
         }
     }
 
     /// Is this compared as a number whatever is on the other side?
     fn is_number(&self, e: &Expr) -> bool {
         match e {
-            Expr::Operand { operand: Operand::Ident { ident } } => ident.refmod.is_none() && self.item(ident).is_some_and(|i| self.model.items[i].numeric()),
+            Expr::Operand {
+                operand: Operand::Ident { ident },
+            } => ident.refmod.is_none() && self.item(ident).is_some_and(|i| self.model.items[i].numeric()),
             Expr::Operand { .. } => false,
             _ => true,
         }
@@ -224,9 +274,19 @@ impl Canon<'_> {
     fn cond(&self, c: &Cond, not: bool, full: bool) -> String {
         match c {
             Cond::Relation { left, op, right } => self.relation(left, if not { op.negate() } else { *op }, right),
-            Cond::Class { operand, class, not: n } => format!("{} {}{class:?}", self.expr(operand, false), if *n != not { "NOT " } else { "" }),
-            Cond::Sign { operand, sign, not: n } => format!("{} {}{sign:?}", self.expr(operand, true), if *n != not { "NOT " } else { "" }),
-            Cond::Omitted { ident, not: n } => format!("{} {}OMITTED", self.ident(ident), if *n != not { "NOT " } else { "" }),
+            Cond::Class { operand, class, not: n } => format!(
+                "{} {}{class:?}",
+                self.expr(operand, false),
+                if *n != not { "NOT " } else { "" }
+            ),
+            Cond::Sign { operand, sign, not: n } => format!(
+                "{} {}{sign:?}",
+                self.expr(operand, true),
+                if *n != not { "NOT " } else { "" }
+            ),
+            Cond::Omitted { ident, not: n } => {
+                format!("{} {}OMITTED", self.ident(ident), if *n != not { "NOT " } else { "" })
+            }
             Cond::Not { cond } => self.cond(cond, !not, full),
             Cond::And { left, right } => self.join(left, right, if not { "OR" } else { "AND" }, not, full),
             Cond::Or { left, right } => self.join(left, right, if not { "AND" } else { "OR" }, not, full),
@@ -266,14 +326,28 @@ impl Canon<'_> {
         let var = self.variable(id, i)?;
         let mut out: Option<Cond> = None;
         for v in &it.ast.condition_values {
-            let rel = |op, x: &Value| Some(Cond::Relation { left: var.clone(), op, right: Expr::Operand { operand: value_operand(x)? } });
+            let rel = |op, x: &Value| {
+                Some(Cond::Relation {
+                    left: var.clone(),
+                    op,
+                    right: Expr::Operand {
+                        operand: value_operand(x)?,
+                    },
+                })
+            };
             let c = match &v.thru {
                 None => rel(RelOp::Eq, &v.from)?,
-                Some(t) => Cond::And { left: Box::new(rel(RelOp::Ge, &v.from)?), right: Box::new(rel(RelOp::Le, t)?) },
+                Some(t) => Cond::And {
+                    left: Box::new(rel(RelOp::Ge, &v.from)?),
+                    right: Box::new(rel(RelOp::Le, t)?),
+                },
             };
             out = Some(match out {
                 None => c,
-                Some(p) => Cond::Or { left: Box::new(p), right: Box::new(c) },
+                Some(p) => Cond::Or {
+                    left: Box::new(p),
+                    right: Box::new(c),
+                },
             });
         }
         out
@@ -286,7 +360,13 @@ impl Canon<'_> {
         if self.model.items[p].is_filler() {
             return None;
         }
-        v.qualifiers = self.model.ancestors(p).iter().filter(|&&a| !self.model.items[a].is_filler()).map(|&a| self.model.items[a].name().to_string()).collect();
+        v.qualifiers = self
+            .model
+            .ancestors(p)
+            .iter()
+            .filter(|&&a| !self.model.items[a].is_filler())
+            .map(|&a| self.model.items[a].name().to_string())
+            .collect();
         if let crate::model::Section::File(f) = &self.model.items[p].section {
             v.qualifiers.push(f.clone());
         }
@@ -294,11 +374,18 @@ impl Canon<'_> {
             return None;
         }
         v.subscripts = id.subscripts.clone();
-        Some(Expr::Operand { operand: Operand::Ident { ident: v } })
+        Some(Expr::Operand {
+            operand: Operand::Ident { ident: v },
+        })
     }
 
     pub fn cond_key(&self, c: &Cond) -> CondKey {
-        CondKey { raw: self.cond(c, false, false), full: self.cond(c, false, true), not_raw: self.cond(c, true, false), not_full: self.cond(c, true, true) }
+        CondKey {
+            raw: self.cond(c, false, false),
+            full: self.cond(c, false, true),
+            not_raw: self.cond(c, true, false),
+            not_full: self.cond(c, true, true),
+        }
     }
 
     /// A paragraph or section name in this section's scope.
@@ -356,10 +443,17 @@ impl Canon<'_> {
                         return Self::literal(&l, false);
                     }
                 }
-                let parts: Vec<String> = m.iter().filter(|(k, _)| !matches!(k.as_str(), "pos" | "end")).map(|(k, x)| format!("{k}={}", self.json(x, full))).collect();
+                let parts: Vec<String> = m
+                    .iter()
+                    .filter(|(k, _)| !matches!(k.as_str(), "pos" | "end"))
+                    .map(|(k, x)| format!("{k}={}", self.json(x, full)))
+                    .collect();
                 format!("{{{}}}", parts.join(" "))
             }
-            Json::Array(a) => format!("[{}]", a.iter().map(|x| self.json(x, full)).collect::<Vec<_>>().join(",")),
+            Json::Array(a) => format!(
+                "[{}]",
+                a.iter().map(|x| self.json(x, full)).collect::<Vec<_>>().join(",")
+            ),
             Json::String(s) => s.clone(),
             other => other.to_string(),
         }
@@ -395,8 +489,17 @@ impl Canon<'_> {
         let pos = st.pos;
         match &st.stmt {
             Stmt::Continue | Stmt::Exit { kind: ExitKind::Plain } => {}
-            Stmt::If { cond, then: Branch::Statements { body }, otherwise } if !matches!(otherwise, Some(Branch::NextSentence)) => {
-                let arm = Arm { cond: self.cond_key(cond), text: self.arm_text(cond), pos, body: self.block(body) };
+            Stmt::If {
+                cond,
+                then: Branch::Statements { body },
+                otherwise,
+            } if !matches!(otherwise, Some(Branch::NextSentence)) => {
+                let arm = Arm {
+                    cond: self.cond_key(cond),
+                    text: self.arm_text(cond),
+                    pos,
+                    body: self.block(body),
+                };
                 let other = match otherwise {
                     Some(Branch::Statements { body }) => self.block(body),
                     _ => vec![],
@@ -409,7 +512,12 @@ impl Canon<'_> {
                     match self.when(subjects, w) {
                         Some(c) => {
                             // the subject the way the source has it: WHEN 3
-                            arms.push(Arm { cond: self.cond_key(&c), text: self.arm_text(&c), pos: w.body.first().map(|s| s.pos).unwrap_or(pos), body: self.block(&w.body) });
+                            arms.push(Arm {
+                                cond: self.cond_key(&c),
+                                text: self.arm_text(&c),
+                                pos: w.body.first().map(|s| s.pos).unwrap_or(pos),
+                                body: self.block(&w.body),
+                            });
                         }
                         None => return out.push(self.plain(st)),
                     }
@@ -418,13 +526,25 @@ impl Canon<'_> {
                 out.push(self.choice(pos, "EVALUATE", arms, other));
             }
             // a literal can't be changed by the first store: MOVE 0 TO A B is two MOVEs
-            Stmt::Move { corresponding: false, from, to } if to.len() > 1 && !matches!(from, Operand::Ident { .. } | Operand::Function { .. }) => {
+            Stmt::Move {
+                corresponding: false,
+                from,
+                to,
+            } if to.len() > 1 && !matches!(from, Operand::Ident { .. } | Operand::Function { .. }) => {
                 for t in to {
                     self.push_move(st, from, t, out);
                 }
             }
-            Stmt::Move { corresponding: false, from, to } if to.len() == 1 => self.push_move(st, from, &to[0], out),
-            Stmt::Move { corresponding: true, from: Operand::Ident { ident: a }, to } => {
+            Stmt::Move {
+                corresponding: false,
+                from,
+                to,
+            } if to.len() == 1 => self.push_move(st, from, &to[0], out),
+            Stmt::Move {
+                corresponding: true,
+                from: Operand::Ident { ident: a },
+                to,
+            } => {
                 // means a MOVE per pair of names, so a rename can change it
                 let mut key = format!("MOVE CORRESPONDING {} TO", self.ident(a));
                 for b in to {
@@ -435,22 +555,50 @@ impl Canon<'_> {
                         }
                     }
                 }
-                out.push(Node { pos, verb: "MOVE".into(), text: self.head_text(st), body: Body::Plain { key: key.clone(), full: key, parts: vec![] } });
+                out.push(Node {
+                    pos,
+                    verb: "MOVE".into(),
+                    text: self.head_text(st),
+                    body: Body::Plain {
+                        key: key.clone(),
+                        full: key,
+                        parts: vec![],
+                    },
+                });
             }
-            Stmt::Set { targets, action: SetAction::ToTrue } => {
+            Stmt::Set {
+                targets,
+                action: SetAction::ToTrue,
+            } => {
                 for t in targets {
-                    let Operand::Ident { ident } = t else { return out.push(self.plain(st)) };
+                    let Operand::Ident { ident } = t else {
+                        return out.push(self.plain(st));
+                    };
                     let key = format!("SET {} TO TRUE", self.ident(ident));
                     let full = self
                         .item(ident)
                         .and_then(|i| {
                             let it = &self.model.items[i];
                             let v = value_operand(&it.ast.condition_values.first()?.from)?;
-                            let Expr::Operand { operand: Operand::Ident { ident: var } } = self.variable(ident, i)? else { return None };
+                            let Expr::Operand {
+                                operand: Operand::Ident { ident: var },
+                            } = self.variable(ident, i)?
+                            else {
+                                return None;
+                            };
                             Some(self.move_key(&v, &var))
                         })
                         .unwrap_or_else(|| key.clone());
-                    out.push(Node { pos, verb: "SET".into(), text: self.head_text(st), body: Body::Plain { key, full, parts: vec![] } });
+                    out.push(Node {
+                        pos,
+                        verb: "SET".into(),
+                        text: self.head_text(st),
+                        body: Body::Plain {
+                            key,
+                            full,
+                            parts: vec![],
+                        },
+                    });
                 }
             }
             _ => out.push(self.plain(st)),
@@ -459,7 +607,16 @@ impl Canon<'_> {
 
     fn push_move(&self, st: &Statement, from: &Operand, to: &Ident, out: &mut Vec<Node>) {
         let key = self.move_key(from, to);
-        out.push(Node { pos: st.pos, verb: "MOVE".into(), text: self.head_text(st), body: Body::Plain { key: key.clone(), full: key, parts: vec![] } });
+        out.push(Node {
+            pos: st.pos,
+            verb: "MOVE".into(),
+            text: self.head_text(st),
+            body: Body::Plain {
+                key: key.clone(),
+                full: key,
+                parts: vec![],
+            },
+        });
     }
 
     fn move_key(&self, from: &Operand, to: &Ident) -> String {
@@ -470,7 +627,12 @@ impl Canon<'_> {
     fn choice(&self, pos: Pos, verb: &str, mut arms: Vec<Arm>, mut other: Vec<Node>) -> Node {
         if arms.len() == 1 && arms[0].body.is_empty() && !other.is_empty() {
             let c = &arms[0].cond;
-            arms[0].cond = CondKey { raw: c.not_raw.clone(), full: c.not_full.clone(), not_raw: c.raw.clone(), not_full: c.full.clone() };
+            arms[0].cond = CondKey {
+                raw: c.not_raw.clone(),
+                full: c.not_full.clone(),
+                not_raw: c.raw.clone(),
+                not_full: c.full.clone(),
+            };
             arms[0].text = format!("NOT ({})", arms[0].text);
             arms[0].body = std::mem::take(&mut other);
         }
@@ -481,7 +643,12 @@ impl Canon<'_> {
             }
         }
         let text = format!("{verb} {}", arms.first().map(|a| a.text.as_str()).unwrap_or(""));
-        Node { pos, verb: "IF".into(), text, body: Body::Choice { arms, other } }
+        Node {
+            pos,
+            verb: "IF".into(),
+            text,
+            body: Body::Choice { arms, other },
+        }
     }
 
     /// The condition one WHEN tests; None when it isn't a plain comparison
@@ -494,28 +661,49 @@ impl Canon<'_> {
                 let c = match (s, o) {
                     (_, EvalObject::Any) => continue,
                     (EvalSubject::True, EvalObject::Cond { cond }) => cond.clone(),
-                    (EvalSubject::False, EvalObject::Cond { cond }) => Cond::Not { cond: Box::new(cond.clone()) },
+                    (EvalSubject::False, EvalObject::Cond { cond }) => Cond::Not {
+                        cond: Box::new(cond.clone()),
+                    },
                     (EvalSubject::Cond { cond }, EvalObject::True) => cond.clone(),
-                    (EvalSubject::Cond { cond }, EvalObject::False) => Cond::Not { cond: Box::new(cond.clone()) },
+                    (EvalSubject::Cond { cond }, EvalObject::False) => Cond::Not {
+                        cond: Box::new(cond.clone()),
+                    },
                     (EvalSubject::Expr { expr }, EvalObject::Value { not, from, thru }) if !has_function(expr) => {
-                        let rel = |op, r: &Expr| Cond::Relation { left: expr.clone(), op, right: r.clone() };
+                        let rel = |op, r: &Expr| Cond::Relation {
+                            left: expr.clone(),
+                            op,
+                            right: r.clone(),
+                        };
                         let c = match thru {
                             None => rel(RelOp::Eq, from),
-                            Some(t) => Cond::And { left: Box::new(rel(RelOp::Ge, from)), right: Box::new(rel(RelOp::Le, t)) },
+                            Some(t) => Cond::And {
+                                left: Box::new(rel(RelOp::Ge, from)),
+                                right: Box::new(rel(RelOp::Le, t)),
+                            },
                         };
-                        if *not { Cond::Not { cond: Box::new(c) } } else { c }
+                        if *not {
+                            Cond::Not { cond: Box::new(c) }
+                        } else {
+                            c
+                        }
                     }
                     _ => return None,
                 };
                 all = Some(match all {
                     None => c,
-                    Some(p) => Cond::And { left: Box::new(p), right: Box::new(c) },
+                    Some(p) => Cond::And {
+                        left: Box::new(p),
+                        right: Box::new(c),
+                    },
                 });
             }
             let line = all?;
             any = Some(match any {
                 None => line,
-                Some(p) => Cond::Or { left: Box::new(p), right: Box::new(line) },
+                Some(p) => Cond::Or {
+                    left: Box::new(p),
+                    right: Box::new(line),
+                },
             });
         }
         any
@@ -526,7 +714,11 @@ impl Canon<'_> {
         let mut parts: Vec<(String, Vec<Node>)> = vec![];
         self.lift(&mut st2.stmt, &mut parts);
         let v = serde_json::to_value(&st2.stmt).unwrap_or(Json::Null);
-        let verb = v.get("type").and_then(|t| t.as_str()).unwrap_or("?").to_ascii_uppercase();
+        let verb = v
+            .get("type")
+            .and_then(|t| t.as_str())
+            .unwrap_or("?")
+            .to_ascii_uppercase();
         let (key, full) = match &st.stmt {
             // SQL and CICS: spacing and case don't matter outside literals
             Stmt::Exec { language, body } => {
@@ -535,7 +727,12 @@ impl Canon<'_> {
             }
             _ => (self.json(&v, false), self.json(&v, true)),
         };
-        Node { pos: st.pos, verb, text: self.head_text(st), body: Body::Plain { key, full, parts } }
+        Node {
+            pos: st.pos,
+            verb,
+            text: self.head_text(st),
+            body: Body::Plain { key, full, parts },
+        }
     }
 
     /// Take nested statements out of a statement, and put shared names on the
@@ -568,7 +765,10 @@ impl Canon<'_> {
                     target(t);
                 }
             }
-            Stmt::Merge { output: SortOutput::Procedure { target: t }, .. } => target(t),
+            Stmt::Merge {
+                output: SortOutput::Procedure { target: t },
+                ..
+            } => target(t),
             Stmt::If { then, otherwise, .. } => {
                 for (n, b) in [("THEN", Some(then)), ("ELSE", otherwise.as_mut())] {
                     if let Some(Branch::Statements { body }) = b {
@@ -625,7 +825,10 @@ impl Canon<'_> {
                         HandlerKind::Exception => "ON EXCEPTION",
                         HandlerKind::EndOfPage => "AT END-OF-PAGE",
                     };
-                    parts.push((format!("{}{name}", if x.not { "NOT " } else { "" }), self.block(&x.body)));
+                    parts.push((
+                        format!("{}{name}", if x.not { "NOT " } else { "" }),
+                        self.block(&x.body),
+                    ));
                     x.body.clear();
                 }
             }
@@ -635,12 +838,30 @@ impl Canon<'_> {
 }
 
 fn first_inner(s: &Stmt) -> Option<Pos> {
-    let h = |h: &Vec<Handler>| h.iter().flat_map(|x| x.body.first()).map(|s| s.pos).min_by_key(|p| (p.file, p.line, p.col));
+    let h = |h: &Vec<Handler>| {
+        h.iter()
+            .flat_map(|x| x.body.first())
+            .map(|s| s.pos)
+            .min_by_key(|p| (p.file, p.line, p.col))
+    };
     match s {
         Stmt::Perform { body: Some(b), .. } => b.first().map(|s| s.pos),
-        Stmt::If { then: Branch::Statements { body }, .. } => body.first().map(|s| s.pos),
-        Stmt::Evaluate { whens, other, .. } => whens.iter().flat_map(|w| w.body.first()).chain(other.iter().flat_map(|o| o.first())).map(|s| s.pos).next(),
-        Stmt::Search { at_end, whens, .. } => at_end.iter().flat_map(|a| a.first()).chain(whens.iter().flat_map(|w| w.body.iter().flat_map(|b| b.first()))).map(|s| s.pos).next(),
+        Stmt::If {
+            then: Branch::Statements { body },
+            ..
+        } => body.first().map(|s| s.pos),
+        Stmt::Evaluate { whens, other, .. } => whens
+            .iter()
+            .flat_map(|w| w.body.first())
+            .chain(other.iter().flat_map(|o| o.first()))
+            .map(|s| s.pos)
+            .next(),
+        Stmt::Search { at_end, whens, .. } => at_end
+            .iter()
+            .flat_map(|a| a.first())
+            .chain(whens.iter().flat_map(|w| w.body.iter().flat_map(|b| b.first())))
+            .map(|s| s.pos)
+            .next(),
         Stmt::Accept { handlers, .. }
         | Stmt::Display { handlers, .. }
         | Stmt::Add { handlers, .. }
@@ -663,7 +884,9 @@ fn first_inner(s: &Stmt) -> Option<Pos> {
 
 fn has_function(e: &Expr) -> bool {
     match e {
-        Expr::Operand { operand: Operand::Function { .. } } => true,
+        Expr::Operand {
+            operand: Operand::Function { .. },
+        } => true,
         Expr::Operand { .. } => false,
         Expr::Neg { expr } | Expr::Plus { expr } => has_function(expr),
         Expr::Binary { left, right, .. } => has_function(left) || has_function(right),
@@ -688,8 +911,17 @@ pub fn number(s: &str) -> String {
     let (i, f) = s.split_once(['.', ',']).unwrap_or((s, ""));
     let i = i.trim_start_matches('0');
     let f = f.trim_end_matches('0');
-    let body = format!("{}{}{}", if i.is_empty() { "0" } else { i }, if f.is_empty() { "" } else { "." }, f);
-    if neg && body != "0" { format!("-{body}") } else { body }
+    let body = format!(
+        "{}{}{}",
+        if i.is_empty() { "0" } else { i },
+        if f.is_empty() { "" } else { "." },
+        f
+    );
+    if neg && body != "0" {
+        format!("-{body}")
+    } else {
+        body
+    }
 }
 
 fn strip_parens(s: &str) -> String {
@@ -754,14 +986,24 @@ mod tests {
 
     #[test]
     fn numbers_lose_their_spelling() {
-        for (a, b) in [("+007.50", "7.5"), ("0", "0"), ("-0", "0"), ("-01", "-1"), (".5", "0.5"), ("10", "10")] {
+        for (a, b) in [
+            ("+007.50", "7.5"),
+            ("0", "0"),
+            ("-0", "0"),
+            ("-01", "-1"),
+            (".5", "0.5"),
+            ("10", "10"),
+        ] {
             assert_eq!(number(a), b);
         }
     }
 
     #[test]
     fn squash_keeps_literals() {
-        assert_eq!(squash("select  a\n from t where b = 'x  y'"), "SELECT A FROM T WHERE B = 'x  y'");
+        assert_eq!(
+            squash("select  a\n from t where b = 'x  y'"),
+            "SELECT A FROM T WHERE B = 'x  y'"
+        );
     }
 
     #[test]

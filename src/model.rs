@@ -55,7 +55,10 @@ impl Item<'_> {
         self.laid.kind == Kind::Elementary
             && match &self.laid.picture {
                 Some(p) => p.category == PicCategory::Numeric,
-                None => matches!(self.laid.usage, Some(Usage::Float { .. } | Usage::FixedBinary { .. } | Usage::Index)),
+                None => matches!(
+                    self.laid.usage,
+                    Some(Usage::Float { .. } | Usage::FixedBinary { .. } | Usage::Index)
+                ),
             }
     }
 }
@@ -92,7 +95,14 @@ pub struct Model<'a> {
 
 impl<'a> Model<'a> {
     pub fn new(program: &'a Program, bin: BinarySize, outer: Option<&'a Model<'a>>) -> Model<'a> {
-        let mut m = Model { program, items: vec![], by_name: HashMap::new(), indexes: HashMap::new(), refs: vec![], outer };
+        let mut m = Model {
+            program,
+            items: vec![],
+            by_name: HashMap::new(),
+            indexes: HashMap::new(),
+            refs: vec![],
+            outer,
+        };
         for f in &program.data.files {
             m.add(&f.records, Section::File(f.name.clone()), bin);
         }
@@ -124,7 +134,12 @@ impl<'a> Model<'a> {
         for (mut l, ast) in laid.into_iter().zip(flat) {
             l.parent = l.parent.map(|p| p + base);
             l.record += base;
-            self.items.push(Item { laid: l, ast, section: section.clone(), children: vec![] });
+            self.items.push(Item {
+                laid: l,
+                ast,
+                section: section.clone(),
+                children: vec![],
+            });
         }
         for i in base..self.items.len() {
             if let Some(p) = self.items[i].laid.parent {
@@ -169,21 +184,31 @@ impl<'a> Model<'a> {
                     chain.push(f);
                 }
                 let mut at = 0;
-                qualifiers.iter().all(|q| match chain[at..].iter().position(|c| c == q) {
-                    Some(k) => {
-                        at += k + 1;
-                        true
-                    }
-                    None => false,
-                })
+                qualifiers
+                    .iter()
+                    .all(|q| match chain[at..].iter().position(|c| c == q) {
+                        Some(k) => {
+                            at += k + 1;
+                            true
+                        }
+                        None => false,
+                    })
             })
             .collect();
         match hits.as_slice() {
             [one] => Some(*one),
             // screen fields named like the data they show: the data wins
             many => {
-                let data: Vec<usize> = many.iter().copied().filter(|&i| self.items[i].section != Section::Screen).collect();
-                if data.len() == 1 { Some(data[0]) } else { None }
+                let data: Vec<usize> = many
+                    .iter()
+                    .copied()
+                    .filter(|&i| self.items[i].section != Section::Screen)
+                    .collect();
+                if data.len() == 1 {
+                    Some(data[0])
+                } else {
+                    None
+                }
             }
         }
     }
@@ -270,7 +295,9 @@ impl<'a> Model<'a> {
                         special.insert(r.pos, (Touch::Escapes, "CALL"));
                     }
                 }
-                Stmt::Write { from: Some(f), .. } | Stmt::Rewrite { from: Some(f), .. } | Stmt::Release { from: Some(f), .. } => mark(f, Touch::Escapes, "WRITE FROM", &mut special),
+                Stmt::Write { from: Some(f), .. }
+                | Stmt::Rewrite { from: Some(f), .. }
+                | Stmt::Release { from: Some(f), .. } => mark(f, Touch::Escapes, "WRITE FROM", &mut special),
                 Stmt::Read { into: Some(i), .. } | Stmt::Return { into: Some(i), .. } => {
                     special.insert(i.pos, (Touch::Escapes, "READ INTO"));
                 }
@@ -301,14 +328,29 @@ impl<'a> Model<'a> {
         for (id, pos) in &all.0 {
             if let Some(item) = self.id(id) {
                 let (touch, verb) = special.get(pos).copied().unwrap_or((Touch::Whole, ""));
-                refs.push(Ref { item, pos: *pos, touch, verb });
+                refs.push(Ref {
+                    item,
+                    pos: *pos,
+                    touch,
+                    verb,
+                });
             } else if let Some(&t) = self.indexes.get(&id.name) {
-                refs.push(Ref { item: t, pos: *pos, touch: Touch::Fill, verb: "index" });
+                refs.push(Ref {
+                    item: t,
+                    pos: *pos,
+                    touch: Touch::Fill,
+                    verb: "index",
+                });
             }
         }
         for (n, pos) in exec {
             if let Some(item) = self.resolve(&n, &[]) {
-                refs.push(Ref { item, pos, touch: Touch::Escapes, verb: "EXEC" });
+                refs.push(Ref {
+                    item,
+                    pos,
+                    touch: Touch::Escapes,
+                    verb: "EXEC",
+                });
             }
         }
         self.refs = refs;
@@ -318,7 +360,9 @@ impl<'a> Model<'a> {
     /// in or that is in it, or another view of the same record area.
     pub fn used(&self, i: usize) -> bool {
         let views = self.has_views(self.items[i].laid.record);
-        self.refs.iter().any(|r| self.within(r.item, i) || self.within(i, r.item) || (views && self.same_area(r.item, i)))
+        self.refs
+            .iter()
+            .any(|r| self.within(r.item, i) || self.within(i, r.item) || (views && self.same_area(r.item, i)))
     }
 
     /// Does the record have a REDEFINES or RENAMES in it, or does another record redefine it?
@@ -326,8 +370,13 @@ impl<'a> Model<'a> {
         let r = &self.items[record];
         r.ast.redefines.is_some()
             || matches!(r.section, Section::File(_))
-            || self.descendants(record).iter().any(|&d| self.items[d].ast.redefines.is_some() || self.items[d].laid.kind == Kind::Renames)
-            || self.items.iter().any(|x| x.laid.parent.is_none() && x.section == r.section && x.ast.redefines.as_deref() == Some(r.name()))
+            || self
+                .descendants(record)
+                .iter()
+                .any(|&d| self.items[d].ast.redefines.is_some() || self.items[d].laid.kind == Kind::Renames)
+            || self.items.iter().any(|x| {
+                x.laid.parent.is_none() && x.section == r.section && x.ast.redefines.as_deref() == Some(r.name())
+            })
     }
 
     /// Do two items live in the same storage (one record, or records that share an area)?
@@ -343,7 +392,11 @@ impl<'a> Model<'a> {
         }
         for _ in 0..64 {
             let Some(n) = &self.items[r].ast.redefines else { break };
-            match self.items.iter().position(|x| x.laid.parent.is_none() && x.section == sec && x.name() == n) {
+            match self
+                .items
+                .iter()
+                .position(|x| x.laid.parent.is_none() && x.section == sec && x.name() == n)
+            {
                 Some(p) if p != r => r = p,
                 _ => break,
             }

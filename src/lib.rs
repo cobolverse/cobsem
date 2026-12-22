@@ -10,6 +10,8 @@
 pub mod canon;
 pub mod data;
 pub mod diff;
+#[allow(clippy::all)] // cobls's file, kept as it is
+#[rustfmt::skip]
 pub mod layout;
 pub mod load;
 pub mod model;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// From cobls (https://github.com/cobolverse/cobls), src/layout.rs at 364233d, unchanged
-// below this line. tools/layout-vs-cobc.sh checks it against GnuCOBOL here too.
+// From cobls (https://github.com/cobolverse/cobls), src/layout.rs at 364233d, unchanged below
+// these lines (tools/layout-same.sh). cobls checks it against GnuCOBOL. Not run through rustfmt.
 //! Storage layout: where each data item sits in its record and how many bytes
 //! it takes. cobfront leaves storage sizes to the compiler, so this module
 //! decides them the way GnuCOBOL does (checked against cobc by

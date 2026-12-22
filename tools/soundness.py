@@ -17,7 +17,7 @@ cobc must agree.
 Needs cobc, target/release/cobsem ($COBSEM), and release builds of crustsmith and
 cobfront: checkouts next to this one, or $CRUSTSMITH and $COBFRONT. Exit 1 on any miss, with the pair kept.
 """
-import argparse, collections, concurrent.futures, os, random, re, shutil, subprocess, sys, tempfile
+import argparse, collections, concurrent.futures, json, os, random, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -262,6 +262,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--keep", type=Path, default=ROOT / "build/soundness")
+    ap.add_argument("--json", type=Path, help="write the counts here (docs/soundness.json is what the site shows)")
     a = ap.parse_args()
     total, misses = collections.Counter(), []
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
@@ -273,6 +274,9 @@ def main():
     for k, v in sorted(total.items()):
         print(f"{v:6} {k}")
     print(f"{len(misses):6} misses" + (f", kept in {a.keep}" if misses else ""))
+    if a.json:
+        cobc = subprocess.run(["cobc", "--version"], capture_output=True, text=True).stdout.split("\n")[0]
+        a.json.write_text(json.dumps({"compiler": cobc, "seed": a.seed, "programs": a.programs, **dict(sorted(total.items())), "misses": len(misses)}, indent=1) + "\n")
     if not total["changes that show"]:
         print("nothing was tested")
         return 1
