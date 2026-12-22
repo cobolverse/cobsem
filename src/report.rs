@@ -81,6 +81,11 @@ impl Report {
         if self.changes.is_empty() {
             return "same meaning".into();
         }
+        if let [c] = &self.changes[..] {
+            if matches!(c.kind, "program-added" | "copybook-added") {
+                return c.message.clone();
+            }
+        }
         let parts: Vec<String> = [
             n(Impact::Breaking, "breaking"),
             n(Impact::Behavior, "behavior"),
