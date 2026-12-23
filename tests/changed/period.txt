@@ -1,0 +1,6 @@
+period.old.cbl -> period.new.cbl: 2 behavior changes
+
+BEHAVIOR  this program may do something different
+  paragraph MAIN-PARA
+    no longer runs DISPLAY B when A = 1  [old period.old.cbl:12]
+    now runs DISPLAY B  [period.new.cbl:12]

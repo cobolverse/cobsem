@@ -1,0 +1,13 @@
+{
+ "compiler": "cobc (GnuCOBOL) 3.1.2.0",
+ "seed": 5000,
+ "programs": 1000,
+ "base program skipped": 193,
+ "changes": 5658,
+ "changes cobsem proves harmless": 367,
+ "changes that show": 2019,
+ "mutant rejected by cobc": 832,
+ "rewrites": 2186,
+ "rewrites skipped: the program reads a number that isn't one": 3,
+ "misses": 0
+}

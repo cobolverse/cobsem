@@ -1,0 +1,6 @@
+copybook-filler-used.old.cpy -> copybook-filler-used.new.cpy: same meaning (1 safe change)
+
+SAFE  same behavior
+  record CUST-REC
+    new field CUST-ZIP (PIC X(5)) at bytes 42-46  [copybook-filler-used.new.cpy:5]
+      it uses bytes that were FILLER, so nothing else moved

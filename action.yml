@@ -1,0 +1,46 @@
+name: cobsem
+description: What a change means for your COBOL - which fields moved, which conditions changed, which programs a copybook reaches
+branding:
+  icon: git-pull-request
+  color: blue
+inputs:
+  base:
+    description: The revision to compare with (default - a pull request's base, or the commit before a push)
+    default: ""
+  paths:
+    description: Files or directories to report on, separated by spaces (default - all)
+    default: ""
+  fail-on:
+    description: Fail on breaking, behavior or any change, or never
+    default: never
+  include:
+    description: Copybook directories, separated by spaces (directories with .cpy files are found without it)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: cargo build --locked --release --quiet --manifest-path "$GITHUB_ACTION_PATH/Cargo.toml" --target-dir "$RUNNER_TEMP/cobsem"
+    - shell: bash
+      env:
+        BASE: ${{ inputs.base }}
+        PATHS: ${{ inputs.paths }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        INCLUDE: ${{ inputs.include }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        if [ -z "$BASE" ]; then
+          # a pull request is checked out as a merge into its base
+          if [ "$GITHUB_EVENT_NAME" = push ]; then BASE=$BEFORE; else BASE=HEAD^1; fi
+        fi
+        if ! git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null; then
+          echo "::error::cobsem: $BASE isn't in this checkout. Give actions/checkout a fetch-depth of 2 or more (0 for everything)."
+          exit 2
+        fi
+        read -ra paths <<< "$PATHS"
+        read -ra dirs <<< "$INCLUDE"
+        args=(--fail-on "$FAIL_ON")
+        for d in "${dirs[@]}"; do args+=(-I "$d"); done
+        bin="$RUNNER_TEMP/cobsem/release/cobsem"
+        "$bin" "${args[@]}" --fail-on never --keep-going --format markdown git "$BASE..HEAD" "${paths[@]}" >> "$GITHUB_STEP_SUMMARY" 2> /dev/null
+        "$bin" "${args[@]}" --keep-going git "$BASE..HEAD" "${paths[@]}"

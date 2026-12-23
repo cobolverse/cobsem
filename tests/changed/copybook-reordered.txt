@@ -1,0 +1,8 @@
+copybook-reordered.old.cpy -> copybook-reordered.new.cpy: 2 breaking changes
+
+BREAKING  other programs, files or callers are affected
+  record CUST-REC
+    CUST-NAME moved 6 bytes earlier (byte 7 -> 1)  [copybook-reordered.new.cpy:2]
+      because the fields are in a different order
+    CUST-ID moved 30 bytes later (byte 1 -> 31)  [copybook-reordered.new.cpy:3]
+      because the fields are in a different order

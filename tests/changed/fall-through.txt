@@ -1,0 +1,5 @@
+fall-through.old.cbl -> fall-through.new.cbl: 1 behavior change
+
+BEHAVIOR  this program may do something different
+  paragraph P-ONE
+    after it, control goes on to paragraph P-TWO, was the end of the PERFORM  [fall-through.new.cbl:12]

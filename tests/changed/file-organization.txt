@@ -1,0 +1,5 @@
+file-organization.old.cbl -> file-organization.new.cbl: 1 breaking change
+
+BREAKING  other programs, files or callers are affected
+  file F
+    organization is LINE SEQUENTIAL, was SEQUENTIAL: existing files have the other format  [file-organization.new.cbl:6]

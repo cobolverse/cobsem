@@ -1,0 +1,16 @@
+group-move.old.cbl -> group-move.new.cbl: 2 behavior changes, 2 safe changes
+
+BEHAVIOR  this program may do something different
+  WORKING-STORAGE G
+    G is used as a whole by MOVE, so its new layout matters there  [group-move.new.cbl:5]
+      at group-move.new.cbl:11
+    G-A is PIC 9(5), was PIC 9(3)  [group-move.new.cbl:6]
+      3 bytes -> 5 bytes
+      5 digits before the decimal point, was 3
+
+SAFE  same behavior
+  WORKING-STORAGE G
+    G is 10 bytes long, was 8  [group-move.new.cbl:5]
+      because G-A grew 2 bytes
+    G-B moved 2 bytes later (byte 4 -> 6)  [group-move.new.cbl:7]
+      because G-A grew 2 bytes

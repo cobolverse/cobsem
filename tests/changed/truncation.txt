@@ -1,0 +1,9 @@
+truncation.old.cbl -> truncation.new.cbl: 2 behavior changes
+
+BEHAVIOR  this program may do something different
+  WORKING-STORAGE T2
+    T2 is PIC X(8), was PIC X(10)  [truncation.new.cbl:8]
+      10 bytes -> 8 bytes
+      used at truncation.new.cbl:11, truncation.new.cbl:12
+  values cut short
+    MOVE T TO T2 now loses the last 2 characters  [truncation.new.cbl:11]

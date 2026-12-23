@@ -1,0 +1,8 @@
+copybook-usage.old.cpy -> copybook-usage.new.cpy: 2 breaking changes
+
+BREAKING  other programs, files or callers are affected
+  record CUST-REC
+    CUST-REC is 55 bytes long, was 51  [copybook-usage.new.cpy:1]
+      because CUST-BAL grew 4 bytes
+    CUST-BAL is PIC S9(7)V99, was PIC S9(7)V99 COMP-3  [copybook-usage.new.cpy:4]
+      5 bytes -> 9 bytes

@@ -1,0 +1,5 @@
+evaluate-order.old.cbl -> evaluate-order.new.cbl: 1 behavior change
+
+BEHAVIOR  this program may do something different
+  paragraph MAIN-PARA
+    the case A > 5 is tried in a different order  [old evaluate-order.old.cbl:11]
